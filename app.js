@@ -383,5 +383,9 @@ campoMensaje.addEventListener("keydown", (evento) => {
 // ============================================================
 document.documentElement.style.setProperty("--color-personalidad", personalidadActual.color);
 agregarMensaje("ia", markdownSimple("Hola, soy **Lisa**. ¿En qué te ayudo?"));
+// Le pide al navegador que no borre los datos guardados (claves y "Sobre mí")
+// cuando necesita liberar espacio. Si no lo permite, no pasa nada.
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+
 if (!leerClave() || !leerClaveTavily()) mostrarConfig();
 prepararSelector();
