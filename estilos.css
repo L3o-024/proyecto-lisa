@@ -60,7 +60,8 @@ body {
 }
 #pantalla-config h2 { margin-top: 0; }
 #pantalla-config label { display: block; margin: 10px 0; font-weight: bold; }
-#pantalla-config input {
+#pantalla-config input,
+#pantalla-config textarea {
   display: block;
   width: 100%;
   margin-top: 4px;
@@ -68,6 +69,7 @@ body {
   font-size: 1rem;
   border: 1px solid var(--borde);
   border-radius: 6px;
+  font-family: inherit;
 }
 .fila-botones { display: flex; gap: 8px; }
 #mensaje-config { color: #b00020; }

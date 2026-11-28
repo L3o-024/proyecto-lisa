@@ -8,7 +8,8 @@ const PERSONALIDADES = {
     inicial: "L",
     color: "#8a4fff",
     archivo: "personalidades/lisa.md",
-    usaBusqueda: true,     // true = puede buscar en internet con Tavily
+    // Herramientas que puede usar (están en herramientas.js)
+    herramientas: ["buscar_web", "ver_ubicacion", "ver_clima"],
     soloRecientes: false   // true = solo fuentes de los últimos 7 días (Holly y Paris)
   }
 };

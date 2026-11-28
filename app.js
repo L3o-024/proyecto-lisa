@@ -11,6 +11,7 @@ const pantallaConfig = document.getElementById("pantalla-config");
 const campoClave = document.getElementById("campo-clave");
 const campoModelo = document.getElementById("campo-modelo");
 const campoClaveTavily = document.getElementById("campo-clave-tavily");
+const campoSobreMi = document.getElementById("campo-sobre-mi");
 const mensajeConfig = document.getElementById("mensaje-config");
 
 // El modelo se elige solo (ver elegirModeloAutomatico). Google da de baja
@@ -32,6 +33,9 @@ function leerClave() {
 function leerClaveTavily() {
   return localStorage.getItem("claveTavily") || "";
 }
+function leerSobreMi() {
+  return localStorage.getItem("sobreMi") || "";
+}
 function leerModelo() {
   return localStorage.getItem("modeloGemini") || "";
 }
@@ -39,6 +43,7 @@ function leerModelo() {
 function mostrarConfig() {
   campoClave.value = leerClave();
   campoClaveTavily.value = leerClaveTavily();
+  campoSobreMi.value = leerSobreMi();
   campoModelo.value = leerModelo();
   mensajeConfig.textContent = "";
   pantallaConfig.classList.remove("oculto");
@@ -58,6 +63,7 @@ document.getElementById("boton-guardar").addEventListener("click", () => {
   }
   localStorage.setItem("claveGemini", clave);
   localStorage.setItem("claveTavily", claveTavily);
+  localStorage.setItem("sobreMi", campoSobreMi.value.trim());
   const modelo = normalizarModelo(campoModelo.value);
   if (modelo) localStorage.setItem("modeloGemini", modelo);
   else localStorage.removeItem("modeloGemini"); // vacío = automático
@@ -87,83 +93,14 @@ async function cargarInstrucciones(personalidad) {
   const hoy = new Date().toLocaleDateString("es-AR", {
     weekday: "long", day: "numeric", month: "long", year: "numeric"
   });
-  return texto.replaceAll("{{FECHA}}", hoy);
-}
+  texto = texto.replaceAll("{{FECHA}}", hoy);
 
-// ============================================================
-//  Buscador: Tavily
-// ============================================================
-
-// Así se le describe a Gemini la herramienta de búsqueda.
-// Gemini decide cuándo usarla y qué buscar; la búsqueda la hace la app.
-const HERRAMIENTA_BUSCAR = {
-  functionDeclarations: [{
-    name: "buscar_web",
-    description: "Busca en internet. Devuelve resultados con título, link, " +
-                 "fecha de publicación (si se conoce) y un resumen del contenido.",
-    parameters: {
-      type: "object",
-      properties: {
-        consulta: {
-          type: "string",
-          description: "Lo que hay que buscar, en pocas palabras."
-        }
-      },
-      required: ["consulta"]
-    }
-  }]
-};
-
-async function buscarEnTavily(consulta, soloUltimaSemana) {
-  const pedido = {
-    query: consulta,
-    search_depth: "basic",        // gasta 1 crédito (el plan gratis trae 1000 por mes)
-    max_results: 5,
-    include_published_date: true  // que cada resultado traiga su fecha
-  };
-  if (soloUltimaSemana) {
-    pedido.time_range = "week";             // solo la última semana
-    pedido.filter_by_published_date = true; // y descarta lo que no tiene fecha
+  // Agrega lo que el usuario escribió en "Sobre mí", igual para todas
+  const sobreMi = leerSobreMi();
+  if (sobreMi) {
+    texto += "\n\n## Lo que sabés del usuario (lo escribió él en 'Sobre mí')\n" + sobreMi;
   }
-
-  let respuesta;
-  try {
-    respuesta = await fetch("https://api.tavily.com/search", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": "Bearer " + leerClaveTavily()
-      },
-      body: JSON.stringify(pedido)
-    });
-  } catch (e) {
-    // Si el navegador bloquea la llamada (CORS) cae acá
-    throw new Error("No pude conectar con Tavily. Si pasa siempre, el navegador está " +
-                    "bloqueando la llamada y hay que agregar el intermediario.");
-  }
-  const datos = await respuesta.json();
-  if (!respuesta.ok) {
-    if (respuesta.status === 401) throw new Error("La clave de Tavily no es válida. Revisala en ⚙️.");
-    if (respuesta.status === 429 || respuesta.status === 432)
-      throw new Error("Se terminaron los créditos de Tavily de este mes.");
-    throw new Error("Error de Tavily " + respuesta.status + ": " + JSON.stringify(datos));
-  }
-
-  // Nos quedamos solo con lo que le sirve a Gemini
-  return (datos.results || []).map(r => ({
-    titulo: r.title,
-    link: r.url,
-    fecha: formatearFecha(r.published_date),
-    contenido: r.content
-  }));
-}
-
-// "Tue, 11 Mar 2025 17:00:00 GMT" -> "11/03/2025". Sin fecha -> "sin fecha"
-function formatearFecha(textoFecha) {
-  if (!textoFecha) return "sin fecha";
-  const fecha = new Date(textoFecha);
-  if (isNaN(fecha)) return "sin fecha";
-  return fecha.toLocaleDateString("es-AR");
+  return texto;
 }
 
 // ============================================================
@@ -205,14 +142,17 @@ async function elegirModeloAutomatico() {
   return candidatos[0];
 }
 
-async function llamarGemini(instrucciones, contenidos, conHerramientas, reintento = false) {
+// herramientas = lista de nombres, por ejemplo ["buscar_web", "ver_clima"]
+async function llamarGemini(instrucciones, contenidos, herramientas, reintento = false) {
   if (!leerModelo()) await elegirModeloAutomatico();
 
   const cuerpo = {
     systemInstruction: { parts: [{ text: instrucciones }] },
     contents: contenidos
   };
-  if (conHerramientas) cuerpo.tools = [HERRAMIENTA_BUSCAR];
+  if (herramientas.length > 0) {
+    cuerpo.tools = [{ functionDeclarations: herramientas.map(n => DECLARACIONES[n]) }];
+  }
 
   const url = "https://generativelanguage.googleapis.com/v1beta/models/" +
               encodeURIComponent(leerModelo()) + ":generateContent";
@@ -234,7 +174,7 @@ async function llamarGemini(instrucciones, contenidos, conHerramientas, reintent
     if (modeloMalo && !reintento) {
       localStorage.removeItem("modeloGemini");
       await elegirModeloAutomatico();
-      return llamarGemini(instrucciones, contenidos, conHerramientas, true);
+      return llamarGemini(instrucciones, contenidos, herramientas, true);
     }
     throw new Error(explicarError(respuesta.status, datos));
   }
@@ -245,40 +185,34 @@ async function llamarGemini(instrucciones, contenidos, conHerramientas, reintent
   return candidato.content;
 }
 
-// Conversa con Gemini. Si pide buscar, la app busca en Tavily,
-// le devuelve los resultados y Gemini arma la respuesta final.
+// Conversa con Gemini. Si pide usar una herramienta (buscar, ubicación, clima),
+// la app la ejecuta, le devuelve el resultado y Gemini arma la respuesta final.
 async function preguntarAGemini(personalidad) {
   const instrucciones = await cargarInstrucciones(personalidad);
 
-  // Copia de la charla para este turno (incluye las búsquedas)
+  // Copia de la charla para este turno (incluye los resultados de las herramientas)
   const contenidos = [...historial];
   const fuentes = [];
 
-  // Máximo 3 búsquedas por pregunta, para no gastar créditos de más
-  for (let vuelta = 0; vuelta <= 3; vuelta++) {
-    const puedeBuscar = personalidad.usaBusqueda && vuelta < 3;
-    const contenido = await llamarGemini(instrucciones, contenidos, puedeBuscar);
+  // Máximo 4 vueltas de herramientas por pregunta, para no gastar de más
+  for (let vuelta = 0; vuelta <= 4; vuelta++) {
+    const herramientas = vuelta < 4 ? (personalidad.herramientas || []) : [];
+    const contenido = await llamarGemini(instrucciones, contenidos, herramientas);
 
     const pedidos = contenido.parts.filter(p => p.functionCall);
     if (pedidos.length === 0) {
-      // No pidió buscar: es la respuesta final
+      // No pidió herramientas: es la respuesta final
       const texto = contenido.parts.map(p => p.text || "").join("");
       return { texto, fuentes };
     }
 
-    // Pidió buscar: se hace cada búsqueda y se le pasan los resultados
+    // Pidió herramientas: se ejecuta cada una y se le pasan los resultados
     contenidos.push(contenido);
     const respuestas = [];
     for (const p of pedidos) {
-      const args = p.functionCall.args || {};
-      // El filtro de 7 días no lo decide la IA: viene fijo de la personalidad
-      const resultados = await buscarEnTavily(args.consulta || "", !!personalidad.soloRecientes);
-      for (const r of resultados) {
-        if (!fuentes.some(f => f.link === r.link)) fuentes.push(r);
-      }
-      respuestas.push({
-        functionResponse: { name: "buscar_web", response: { resultados } }
-      });
+      const nombre = p.functionCall.name;
+      const resultado = await ejecutarHerramienta(nombre, p.functionCall.args || {}, personalidad, fuentes);
+      respuestas.push({ functionResponse: { name: nombre, response: resultado } });
     }
     contenidos.push({ role: "user", parts: respuestas });
   }
@@ -341,7 +275,7 @@ function agregarMensaje(tipo, contenidoHtml) {
 
 function htmlFuentes(fuentes) {
   if (fuentes.length === 0) return "";
-  let html = '<div class="fuentes"><strong>Páginas consultadas (fecha según el buscador):</strong><ol>';
+  let html = '<div class="fuentes"><strong>Fuentes consultadas (con su fecha real):</strong><ol>';
   for (const f of fuentes) {
     const titulo = markdownSimple(f.titulo || "fuente").replace(/<\/?p>/g, "");
     html += '<li><a href="' + encodeURI(f.link) + '" target="_blank" rel="noopener">' + titulo +
