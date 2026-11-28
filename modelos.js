@@ -75,10 +75,11 @@ function proximaMedianocheCalifornia() {
   return ahora.getTime() + (medianoche - enCalifornia);
 }
 
-// esDiario = true si se acabó el límite del día; false si fue el límite por minuto
-function marcarAgotado(modelo, esDiario) {
+// esDiario = true si se acabó el límite del día.
+// Si no, se aparta por "minutos" (1 por defecto: el límite por minuto).
+function marcarAgotado(modelo, esDiario, minutos = 1) {
   const agotados = leerAgotados();
-  agotados[modelo] = esDiario ? proximaMedianocheCalifornia() : Date.now() + 60 * 1000;
+  agotados[modelo] = esDiario ? proximaMedianocheCalifornia() : Date.now() + minutos * 60 * 1000;
   localStorage.setItem("modelosAgotados", JSON.stringify(agotados));
 }
 

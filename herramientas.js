@@ -5,19 +5,29 @@
 //  Cada personalidad dice cuáles puede usar en personalidades.js
 // ============================================================
 
-// ---------- Conexión con reintento ----------
-// Igual que fetch, pero si falla la conexión reintenta una vez y,
-// si vuelve a fallar, dice con qué servicio fue el problema.
-async function conectar(servicio, url, opciones) {
+// ---------- Conexión con reintento y tiempo máximo ----------
+// Igual que fetch, pero:
+//  - si el servicio no contesta en "segundosMax", corta la espera;
+//  - si falla la conexión, reintenta una vez y después dice con qué servicio fue.
+async function conectar(servicio, url, opciones = {}, segundosMax = 30) {
   for (let intento = 1; intento <= 2; intento++) {
+    const control = new AbortController();
+    const reloj = setTimeout(() => control.abort(), segundosMax * 1000);
     try {
-      return await fetch(url, opciones);
+      return await fetch(url, { ...opciones, signal: control.signal });
     } catch (e) {
+      if (control.signal.aborted) {
+        const error = new Error(servicio + " no respondió en " + segundosMax + " segundos.");
+        error.tiempoAgotado = true; // así quien llamó sabe que fue por tiempo
+        throw error;
+      }
       if (intento === 2) {
         throw new Error("No pude conectar con " + servicio +
                         ". Revisá la conexión a internet y probá de nuevo.");
       }
       await new Promise(listo => setTimeout(listo, 1500)); // espera 1,5 s
+    } finally {
+      clearTimeout(reloj);
     }
   }
 }
@@ -257,6 +267,7 @@ async function buscarEnTavily(consulta, soloUltimaSemana) {
       body: JSON.stringify(pedido)
     });
   } catch (e) {
+    if (e.tiempoAgotado) throw e; // Tavily tardó demasiado
     // Si el navegador bloquea la llamada (CORS) cae acá
     throw new Error("No pude conectar con Tavily (el buscador). Si pasa siempre, el " +
                     "navegador está bloqueando la llamada y hay que agregar el intermediario.");

@@ -132,14 +132,22 @@ async function llamarGemini(instrucciones, contenidos, herramientas, razonamient
   }
 
   const url = URL_MODELOS + "/" + encodeURIComponent(modelo) + ":generateContent";
-  const respuesta = await conectar("Gemini", url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-goog-api-key": leerClave()   // la clave va acá, nunca en el código
-    },
-    body: JSON.stringify(cuerpo)
-  });
+  let respuesta;
+  try {
+    respuesta = await conectar("Gemini", url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": leerClave()   // la clave va acá, nunca en el código
+      },
+      body: JSON.stringify(cuerpo)
+    }, 45); // si en 45 segundos no contesta, se corta
+  } catch (error) {
+    if (!error.tiempoAgotado) throw error;
+    // El modelo está trabado: se aparta 5 minutos y se prueba con el siguiente
+    return cambiarDeModelo(modelo, lista, modelo + " no respondió en 45 s",
+                           () => llamarGemini(instrucciones, contenidos, herramientas, razonamiento, reintento));
+  }
 
   const datos = await respuesta.json();
   if (!respuesta.ok) {
@@ -162,7 +170,13 @@ async function llamarGemini(instrucciones, contenidos, herramientas, razonamient
       return llamarGemini(instrucciones, contenidos, herramientas, razonamiento, reintento);
     }
 
-    // 3) El modelo ya no existe: se renueva la lista y se reintenta una vez
+    // 3) El modelo está saturado o con problemas (500, 503): se aparta 5 minutos
+    if (respuesta.status >= 500) {
+      return cambiarDeModelo(modelo, lista, modelo + " está saturado",
+                             () => llamarGemini(instrucciones, contenidos, herramientas, razonamiento, reintento));
+    }
+
+    // 4) El modelo ya no existe: se renueva la lista y se reintenta una vez
     const modeloMalo = respuesta.status === 404 || (/model/i.test(detalle) && respuesta.status === 400);
     if (modeloMalo && !reintento) {
       localStorage.removeItem("modeloElegido");
@@ -176,6 +190,15 @@ async function llamarGemini(instrucciones, contenidos, herramientas, razonamient
     throw new Error("Gemini no devolvió respuesta (puede ser un bloqueo por seguridad).");
   }
   return candidato.content;
+}
+
+// Aparta un modelo por 5 minutos, avisa y vuelve a intentar con el siguiente
+function cambiarDeModelo(modelo, lista, motivo, reintentar) {
+  marcarAgotado(modelo, false, 5);
+  const siguiente = modeloEnUso(lista);
+  if (!siguiente) throw new Error(motivo + " y no quedan otros modelos disponibles. Probá en unos minutos.");
+  avisarEnChat(motivo + ". Pruebo con " + siguiente + ".");
+  return reintentar();
 }
 
 // Conversa con Gemini. Si pide usar una herramienta (buscar, ubicación, clima),
@@ -314,19 +337,34 @@ formulario.addEventListener("submit", async (evento) => {
   historial.push({ role: "user", parts: [{ text: texto }] });
 
   botonEnviar.disabled = true;
-  const pensando = agregarMensaje("ia pensando", personalidadActual.nombre + " está pensando...");
+  const pensando = agregarMensaje("ia pensando", "");
+
+  // Cartelito de espera con segundos, para ver que la app sigue viva
+  let estado = personalidadActual.nombre + " está pensando...";
+  const inicio = Date.now();
+  // Segundos desde que se mandó la pregunta, con un decimal: "12,3 s"
+  const segundos = () => ((Date.now() - inicio) / 1000).toFixed(1).replace(".", ",") + " s";
+  const mostrarEstado = () => {
+    pensando.textContent = estado + " ⏱ " + segundos();
+  };
+  mostrarEstado();
+  const relojEspera = setInterval(mostrarEstado, 100);
 
   try {
     const { texto: respuesta, fuentes } = await preguntarAGemini(personalidadActual,
-      texto => { pensando.textContent = texto; });
+      texto => { estado = texto; mostrarEstado(); });
     pensando.remove();
-    agregarMensaje("ia", markdownSimple(respuesta) + htmlFuentes(fuentes));
+    // El reloj se congela con el tiempo total que tardó
+    agregarMensaje("ia", markdownSimple(respuesta) + htmlFuentes(fuentes) +
+                         '<div class="tiempo">⏱ ' + segundos() + "</div>");
     historial.push({ role: "model", parts: [{ text: respuesta }] });
   } catch (error) {
     pensando.remove();
-    agregarMensaje("error", markdownSimple(error.message));
+    agregarMensaje("error", markdownSimple(error.message) +
+                            '<div class="tiempo">⏱ ' + segundos() + "</div>");
     historial.pop(); // se saca la pregunta que falló, para poder reintentar
   } finally {
+    clearInterval(relojEspera);
     botonEnviar.disabled = false;
     campoMensaje.focus();
   }
