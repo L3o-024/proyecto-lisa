@@ -187,3 +187,5 @@ button:disabled { opacity: 0.5; cursor: default; }
   opacity: 0.6;
   margin-top: 4px;
 }
+
+.version { margin-top: 24px; font-size: 0.8rem; color: #666; }

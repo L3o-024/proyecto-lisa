@@ -2,6 +2,9 @@
 //  Lisa - lógica principal de la app
 // ============================================================
 
+// Versión de la app: se cambia en cada publicación, así se ve si el celu tiene la última
+const VERSION_APP = "2026-11-28 · 20:40";
+
 // ---------- Referencias a los elementos de la página ----------
 const chat = document.getElementById("chat");
 const formulario = document.getElementById("formulario");
@@ -67,6 +70,21 @@ document.getElementById("boton-cerrar-config").addEventListener("click", () => {
   pantallaConfig.classList.add("oculto");
 });
 
+// Vuelve a bajar todos los archivos de la app, ignorando lo que el navegador
+// tenía guardado, y recarga. Las claves y el "Sobre mí" no se tocan.
+document.getElementById("boton-actualizar").addEventListener("click", async () => {
+  mensajeConfig.textContent = "Buscando actualización...";
+  const archivos = ["./", "index.html", "estilos.css", "app.js", "herramientas.js",
+                    "modelos.js", "personalidades.js",
+                    ...Object.values(PERSONALIDADES).map(p => p.archivo)];
+  try {
+    await Promise.all(archivos.map(a => fetch(a, { cache: "reload" })));
+  } catch (e) {
+    // si alguno falla, igual se recarga
+  }
+  location.reload();
+});
+
 document.getElementById("boton-borrar-clave").addEventListener("click", () => {
   localStorage.removeItem("claveGemini");
   localStorage.removeItem("claveTavily");
@@ -79,7 +97,8 @@ document.getElementById("boton-borrar-clave").addEventListener("click", () => {
 //  Instrucciones de la personalidad (se leen de su .md)
 // ============================================================
 async function cargarInstrucciones(personalidad) {
-  const respuesta = await fetch(personalidad.archivo);
+  // "no-cache" = siempre pregunta si hay una versión nueva del .md
+  const respuesta = await fetch(personalidad.archivo, { cache: "no-cache" });
   if (!respuesta.ok) {
     throw new Error("No pude leer " + personalidad.archivo);
   }
@@ -383,6 +402,8 @@ campoMensaje.addEventListener("keydown", (evento) => {
 // ============================================================
 document.documentElement.style.setProperty("--color-personalidad", personalidadActual.color);
 agregarMensaje("ia", markdownSimple("Hola, soy **Lisa**. ¿En qué te ayudo?"));
+document.getElementById("version-app").textContent = VERSION_APP;
+
 // Le pide al navegador que no borre los datos guardados (claves y "Sobre mí")
 // cuando necesita liberar espacio. Si no lo permite, no pasa nada.
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
