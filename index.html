@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lisa</title>
+  <link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+
+  <!-- Encabezado: avatar y nombre de la personalidad activa -->
+  <header id="encabezado">
+    <div id="avatar">L</div>
+    <div id="nombre-personalidad">Lisa</div>
+    <button id="boton-config" title="Configuración">⚙️</button>
+  </header>
+
+  <!-- Pantalla de configuración: se muestra si no hay clave guardada -->
+  <section id="pantalla-config" class="oculto">
+    <h2>Configuración</h2>
+    <p>Pegá tus claves de Gemini (Google AI Studio) y de Tavily (tavily.com). Se guardan solo en este navegador.</p>
+    <label>Clave de Gemini
+      <input id="campo-clave" type="password" placeholder="AIza..." autocomplete="off">
+    </label>
+    <label>Clave de Tavily (buscador)
+      <input id="campo-clave-tavily" type="password" placeholder="tvly-..." autocomplete="off">
+    </label>
+    <label>Modelo
+      <input id="campo-modelo" type="text" placeholder="gemini-2.5-flash">
+    </label>
+    <div class="fila-botones">
+      <button id="boton-guardar">Guardar</button>
+      <button id="boton-borrar-clave" class="secundario">Borrar claves</button>
+    </div>
+    <p id="mensaje-config"></p>
+  </section>
+
+  <!-- Chat -->
+  <main id="chat"></main>
+
+  <!-- Barra para escribir -->
+  <form id="formulario">
+    <textarea id="campo-mensaje" rows="1" placeholder="Escribile a Lisa..."></textarea>
+    <button id="boton-enviar" type="submit">Enviar</button>
+  </form>
+
+  <script src="personalidades.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
