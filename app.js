@@ -13,7 +13,8 @@ const campoModelo = document.getElementById("campo-modelo");
 const campoClaveTavily = document.getElementById("campo-clave-tavily");
 const mensajeConfig = document.getElementById("mensaje-config");
 
-const MODELO_POR_DEFECTO = "gemini-2.5-flash";
+// El modelo se elige solo (ver elegirModeloAutomatico). Google da de baja
+// modelos viejos seguido, así que no conviene dejar uno fijo en el código.
 
 // Personalidad que está hablando ahora
 let personalidadActual = PERSONALIDADES.lisa;
@@ -32,7 +33,7 @@ function leerClaveTavily() {
   return localStorage.getItem("claveTavily") || "";
 }
 function leerModelo() {
-  return localStorage.getItem("modeloGemini") || MODELO_POR_DEFECTO;
+  return localStorage.getItem("modeloGemini") || "";
 }
 
 function mostrarConfig() {
@@ -57,7 +58,9 @@ document.getElementById("boton-guardar").addEventListener("click", () => {
   }
   localStorage.setItem("claveGemini", clave);
   localStorage.setItem("claveTavily", claveTavily);
-  localStorage.setItem("modeloGemini", campoModelo.value.trim() || MODELO_POR_DEFECTO);
+  const modelo = normalizarModelo(campoModelo.value);
+  if (modelo) localStorage.setItem("modeloGemini", modelo);
+  else localStorage.removeItem("modeloGemini"); // vacío = automático
   pantallaConfig.classList.add("oculto");
   campoMensaje.focus();
 });
@@ -166,7 +169,45 @@ function formatearFecha(textoFecha) {
 // ============================================================
 //  Llamada a Gemini
 // ============================================================
-async function llamarGemini(instrucciones, contenidos, conHerramientas) {
+// Limpia lo que se escribe en el campo Modelo:
+// "Models/Gemini 3 Flash " -> "gemini-3-flash"
+function normalizarModelo(texto) {
+  return texto.trim().toLowerCase().replace(/^models\//, "").replace(/\s+/g, "-");
+}
+
+// Le pide a Google la lista de modelos de tu clave y elige el "flash"
+// más nuevo que sea estable (rápido y con buen límite gratuito).
+async function elegirModeloAutomatico() {
+  const respuesta = await fetch(
+    "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
+    { headers: { "x-goog-api-key": leerClave() } }
+  );
+  const datos = await respuesta.json();
+  if (!respuesta.ok) throw new Error(explicarError(respuesta.status, datos));
+
+  const candidatos = (datos.models || [])
+    .filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
+    .map(m => m.name.replace(/^models\//, ""))
+    // solo modelos "gemini-<versión>-flash", sin variantes especiales
+    .filter(n => /^gemini-[\d.]+-flash/.test(n))
+    .filter(n => !/(lite|image|tts|live|audio|embedding|thinking|computer)/.test(n));
+
+  if (candidatos.length === 0) {
+    throw new Error("No encontré un modelo Gemini Flash disponible para tu clave.");
+  }
+
+  // Orden: primero los estables (sin "preview"/"exp"), después la versión más alta
+  const version = n => parseFloat(n.match(/^gemini-([\d.]+)/)[1]);
+  const esPrueba = n => /(preview|exp)/.test(n) ? 1 : 0;
+  candidatos.sort((a, b) => esPrueba(a) - esPrueba(b) || version(b) - version(a) || a.length - b.length);
+
+  localStorage.setItem("modeloGemini", candidatos[0]);
+  return candidatos[0];
+}
+
+async function llamarGemini(instrucciones, contenidos, conHerramientas, reintento = false) {
+  if (!leerModelo()) await elegirModeloAutomatico();
+
   const cuerpo = {
     systemInstruction: { parts: [{ text: instrucciones }] },
     contents: contenidos
@@ -187,6 +228,14 @@ async function llamarGemini(instrucciones, contenidos, conHerramientas) {
 
   const datos = await respuesta.json();
   if (!respuesta.ok) {
+    // Si el modelo no existe (o el nombre está mal), elige otro solo y reintenta una vez
+    const detalle = (datos.error && datos.error.message) || "";
+    const modeloMalo = respuesta.status === 404 || /model/i.test(detalle) && respuesta.status === 400;
+    if (modeloMalo && !reintento) {
+      localStorage.removeItem("modeloGemini");
+      await elegirModeloAutomatico();
+      return llamarGemini(instrucciones, contenidos, conHerramientas, true);
+    }
     throw new Error(explicarError(respuesta.status, datos));
   }
   const candidato = datos.candidates && datos.candidates[0];
