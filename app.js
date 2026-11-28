@@ -275,13 +275,15 @@ function agregarMensaje(tipo, contenidoHtml) {
 
 function htmlFuentes(fuentes) {
   if (fuentes.length === 0) return "";
-  let html = '<div class="fuentes"><strong>Fuentes consultadas (con su fecha real):</strong><ol>';
+  // <details> = bloque plegable: queda oculto hasta que se toca el ícono
+  let html = '<details class="fuentes"><summary title="Ver fuentes">ⓘ Fuentes (' +
+             fuentes.length + ')</summary><ol>';
   for (const f of fuentes) {
     const titulo = markdownSimple(f.titulo || "fuente").replace(/<\/?p>/g, "");
     html += '<li><a href="' + encodeURI(f.link) + '" target="_blank" rel="noopener">' + titulo +
             "</a> · " + f.fecha + "</li>";
   }
-  return html + "</ol></div>";
+  return html + "</ol></details>";
 }
 
 // ============================================================
