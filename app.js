@@ -3,7 +3,7 @@
 // ============================================================
 
 // Versión de la app: se cambia en cada publicación, así se ve si el celu tiene la última
-const VERSION_APP = "2026-11-28 · 20:50";
+const VERSION_APP = "2026-11-28 · 21:15 (etapa 2)";
 
 // ---------- Referencias a los elementos de la página ----------
 const chat = document.getElementById("chat");
@@ -75,7 +75,7 @@ document.getElementById("boton-cerrar-config").addEventListener("click", () => {
 document.getElementById("boton-actualizar").addEventListener("click", async () => {
   mensajeConfig.textContent = "Buscando actualización...";
   const archivos = ["./", "index.html", "estilos.css", "app.js", "herramientas.js",
-                    "modelos.js", "personalidades.js",
+                    "modelos.js", "personalidades.js", "personalidades/_comun.md",
                     ...Object.values(PERSONALIDADES).map(p => p.archivo)];
   try {
     await Promise.all(archivos.map(a => fetch(a, { cache: "reload" })));
@@ -102,7 +102,15 @@ async function cargarInstrucciones(personalidad) {
   if (!respuesta.ok) {
     throw new Error("No pude leer " + personalidad.archivo);
   }
-  let texto = await respuesta.text();
+  // Las reglas comunes van primero, después lo propio de la personalidad
+  const comun = await fetch("personalidades/_comun.md", { cache: "no-cache" });
+  let texto = (comun.ok ? await comun.text() + "\n\n" : "") + await respuesta.text();
+
+  // {{EQUIPO}} = lista de personalidades con su especialidad, para saber a quién derivar
+  const equipo = Object.values(PERSONALIDADES)
+    .map(p => "- **" + p.nombre + "**: " + p.especialidad + (p === personalidad ? " ← sos vos" : ""))
+    .join("\n");
+  texto = texto.replaceAll("{{EQUIPO}}", equipo);
 
   // Reemplaza {{FECHA}} por la fecha de hoy, así sabe qué es "reciente"
   const hoy = new Date().toLocaleDateString("es-AR", {
@@ -292,6 +300,19 @@ function markdownSimple(texto) {
   const lineas = escapado.split("\n");
   let html = "";
   let enLista = false;
+  let filasTabla = []; // filas de una tabla "| a | b |" que se está armando
+
+  // Cuando termina una tabla, se dibuja
+  const cerrarTabla = () => {
+    if (filasTabla.length === 0) return;
+    html += '<div class="tabla"><table>';
+    filasTabla.forEach((celdas, i) => {
+      const etiqueta = i === 0 ? "th" : "td"; // la primera fila es el encabezado
+      html += "<tr>" + celdas.map(c => "<" + etiqueta + ">" + c + "</" + etiqueta + ">").join("") + "</tr>";
+    });
+    html += "</table></div>";
+    filasTabla = [];
+  };
 
   for (let linea of lineas) {
     // Formato dentro de la línea
@@ -300,6 +321,16 @@ function markdownSimple(texto) {
       .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
                '<a href="$2" target="_blank" rel="noopener">$1</a>')
       .replace(/^#{1,6}\s+(.*)$/, "<strong>$1</strong>");
+
+    // Fila de tabla
+    if (/^\s*\|.*\|\s*$/.test(linea)) {
+      if (enLista) { html += "</ul>"; enLista = false; }
+      const celdas = linea.trim().slice(1, -1).split("|").map(c => c.trim());
+      // la fila separadora "|---|---|" no se dibuja
+      if (!celdas.every(c => /^:?-+:?$/.test(c))) filasTabla.push(celdas);
+      continue;
+    }
+    cerrarTabla();
 
     const item = linea.match(/^\s*([-*]|\d+\.)\s+(.*)$/);
     if (item) {
@@ -311,6 +342,7 @@ function markdownSimple(texto) {
     }
   }
   if (enLista) html += "</ul>";
+  cerrarTabla();
   return html;
 }
 
@@ -342,28 +374,50 @@ function htmlFuentes(fuentes) {
 }
 
 // ============================================================
-//  Enviar un mensaje
+//  Cambiar de personalidad
 // ============================================================
-formulario.addEventListener("submit", async (evento) => {
-  evento.preventDefault();
-  const texto = campoMensaje.value.trim();
-  if (!texto) return;
+const avatar = document.getElementById("avatar");
+const nombrePersonalidad = document.getElementById("nombre-personalidad");
+const botonVolver = document.getElementById("boton-volver");
 
-  if (!leerClave() || !leerClaveTavily()) {
-    mostrarConfig();
-    mensajeConfig.textContent = "Primero cargá tus claves.";
-    return;
-  }
+function cambiarPersonalidad(personalidad) {
+  personalidadActual = personalidad;
+  document.documentElement.style.setProperty("--color-personalidad", personalidad.color);
+  avatar.textContent = personalidad.avatar;
+  nombrePersonalidad.textContent = personalidad.nombre;
+  campoMensaje.placeholder = "Escribile a " + personalidad.nombre + "...";
+  botonVolver.classList.toggle("oculto", personalidad === PERSONALIDADES.lisa);
+}
 
-  agregarMensaje("usuario", markdownSimple(texto));
-  campoMensaje.value = "";
-  historial.push({ role: "user", parts: [{ text: texto }] });
+// Botón "↩ Lisa": vuelve con Lisa y arranca una charla nueva con ella
+botonVolver.addEventListener("click", () => {
+  cambiarPersonalidad(PERSONALIDADES.lisa);
+  historial = [];
+  avisarEnChat("Volviste con Lisa " + PERSONALIDADES.lisa.avatar);
+});
 
+// Arma un resumen corto de lo último que se habló, para pasárselo
+// a la personalidad nueva sin que el usuario tenga que repetir nada
+function resumenDeLaCharla(nombreAnterior) {
+  return historial.slice(-6).map(m =>
+    (m.role === "user" ? "Usuario" : nombreAnterior) + ": " + m.parts.map(p => p.text || "").join("")
+  ).join("\n");
+}
+
+// La marca que pone una personalidad para derivar: [DERIVAR:Rocky]
+const MARCA_DERIVAR = /\[DERIVAR:\s*([^\]\s]+)\s*\]/i;
+
+// ============================================================
+//  Pedirle una respuesta a la personalidad actual y mostrarla
+//  Devuelve el texto de la respuesta (o null si hubo error)
+// ============================================================
+async function responder() {
+  const personalidad = personalidadActual;
   botonEnviar.disabled = true;
   const pensando = agregarMensaje("ia pensando", "");
 
   // Cartelito de espera con segundos, para ver que la app sigue viva
-  let estado = personalidadActual.nombre + " está pensando...";
+  let estado = personalidad.nombre + " está pensando...";
   const inicio = Date.now();
   // Segundos desde que se mandó la pregunta, con un decimal: "12,3 s"
   const segundos = () => ((Date.now() - inicio) / 1000).toFixed(1).replace(".", ",") + " s";
@@ -374,22 +428,73 @@ formulario.addEventListener("submit", async (evento) => {
   const relojEspera = setInterval(mostrarEstado, 100);
 
   try {
-    const { texto: respuesta, fuentes } = await preguntarAGemini(personalidadActual,
-      texto => { estado = texto; mostrarEstado(); });
+    const { texto, fuentes } = await preguntarAGemini(personalidad,
+      t => { estado = t; mostrarEstado(); });
     pensando.remove();
-    // El reloj se congela con el tiempo total que tardó
-    agregarMensaje("ia", markdownSimple(respuesta) + htmlFuentes(fuentes) +
-                         '<div class="tiempo">⏱ ' + segundos() + "</div>");
-    historial.push({ role: "model", parts: [{ text: respuesta }] });
+
+    // Lo que se muestra va sin la marca [DERIVAR:...]
+    const visible = texto.replace(MARCA_DERIVAR, "").trim();
+    const burbuja = agregarMensaje("ia",
+      '<div class="quien">' + personalidad.avatar + " " + personalidad.nombre + "</div>" +
+      markdownSimple(visible) + htmlFuentes(fuentes) +
+      '<div class="tiempo">⏱ ' + segundos() + "</div>");   // el reloj queda congelado
+    burbuja.style.borderLeftColor = personalidad.color;
+    burbuja.querySelector(".quien").style.color = personalidad.color;
+
+    historial.push({ role: "model", parts: [{ text: visible }] });
+    return texto;
   } catch (error) {
     pensando.remove();
     agregarMensaje("error", markdownSimple(error.message) +
                             '<div class="tiempo">⏱ ' + segundos() + "</div>");
     historial.pop(); // se saca la pregunta que falló, para poder reintentar
+    return null;
   } finally {
     clearInterval(relojEspera);
     botonEnviar.disabled = false;
     campoMensaje.focus();
+  }
+}
+
+// ============================================================
+//  Enviar un mensaje
+// ============================================================
+formulario.addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  const pedido = campoMensaje.value.trim();
+  if (!pedido) return;
+
+  if (!leerClave() || !leerClaveTavily()) {
+    mostrarConfig();
+    mensajeConfig.textContent = "Primero cargá tus claves.";
+    return;
+  }
+
+  agregarMensaje("usuario", markdownSimple(pedido));
+  campoMensaje.value = "";
+  historial.push({ role: "user", parts: [{ text: pedido }] });
+
+  let respuesta = await responder();
+
+  // Derivación: si la respuesta trae [DERIVAR:Nombre], se cambia de personalidad
+  // y la nueva recibe el pedido original. Máximo 2 pases, para no quedar en un ida y vuelta.
+  for (let pases = 0; respuesta && pases < 2; pases++) {
+    const marca = respuesta.match(MARCA_DERIVAR);
+    if (!marca) break;
+    const destino = buscarPersonalidad(marca[1]);
+    if (!destino || destino === personalidadActual) break;
+
+    const anterior = personalidadActual;
+    const resumen = resumenDeLaCharla(anterior.nombre);
+    cambiarPersonalidad(destino);
+    avisarEnChat(anterior.nombre + " te pasó con " + destino.nombre + " " + destino.avatar);
+
+    // Charla nueva con la personalidad nueva, con el contexto y el pedido original
+    historial = [{ role: "user", parts: [{ text:
+      "(Contexto: el usuario venía hablando con " + anterior.nombre + ", que te pasó el pedido. " +
+      "Lo último que hablaron:\n" + resumen + ")\n\n" +
+      "Pedido del usuario: " + pedido }] }];
+    respuesta = await responder();
   }
 });
 
@@ -404,7 +509,7 @@ campoMensaje.addEventListener("keydown", (evento) => {
 // ============================================================
 //  Al abrir la app
 // ============================================================
-document.documentElement.style.setProperty("--color-personalidad", personalidadActual.color);
+cambiarPersonalidad(PERSONALIDADES.lisa);
 agregarMensaje("ia", markdownSimple("Hola, soy **Lisa**. ¿En qué te ayudo?"));
 document.getElementById("version-app").textContent = VERSION_APP;
 

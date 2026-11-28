@@ -73,6 +73,12 @@ body {
   color: #6b5200;
 }
 
+#boton-volver {
+  padding: 6px 10px;
+  font-size: 0.85rem;
+  background: rgba(255, 255, 255, 0.25);
+}
+
 #boton-config {
   background: none;
   border: none;
@@ -193,3 +199,16 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 
 .version { margin-top: 24px; font-size: 0.8rem; color: #666; }
+
+/* Nombre de quién responde, arriba de cada mensaje */
+.mensaje .quien {
+  font-size: 0.75rem;
+  font-weight: bold;
+  margin-bottom: 4px;
+}
+
+/* Tablas (Paris compara modelos) */
+.tabla { overflow-x: auto; margin: 4px 0 8px; }
+.tabla table { border-collapse: collapse; font-size: 0.85rem; }
+.tabla th, .tabla td { border: 1px solid var(--borde); padding: 4px 6px; text-align: left; vertical-align: top; }
+.tabla th { background: #f0f0f4; }
