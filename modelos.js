@@ -105,7 +105,7 @@ function actualizarSelector(lista, enUso) {
   for (const modelo of lista) {
     const opcion = document.createElement("option");
     opcion.value = modelo;
-    opcion.textContent = modelo + (agotados[modelo] ? " (agotado)" : "");
+    opcion.textContent = modelo + (agotados[modelo] ? " (no disponible por ahora)" : "");
     opcion.disabled = !!agotados[modelo];
     opcion.selected = modelo === enUso;
     selectorModelo.appendChild(opcion);

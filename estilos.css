@@ -10,8 +10,12 @@
 
 * { box-sizing: border-box; }
 
+/* La página no se desplaza: solo se desplaza el chat */
+html { height: 100%; overflow: hidden; }
+
 body {
   margin: 0;
+  overflow: hidden;
   font-family: system-ui, sans-serif;
   background: var(--fondo);
   color: var(--texto);

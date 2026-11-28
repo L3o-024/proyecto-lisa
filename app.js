@@ -3,7 +3,7 @@
 // ============================================================
 
 // Versión de la app: se cambia en cada publicación, así se ve si el celu tiene la última
-const VERSION_APP = "2026-11-28 · 20:40";
+const VERSION_APP = "2026-11-28 · 20:50";
 
 // ---------- Referencias a los elementos de la página ----------
 const chat = document.getElementById("chat");
@@ -160,11 +160,11 @@ async function llamarGemini(instrucciones, contenidos, herramientas, razonamient
         "x-goog-api-key": leerClave()   // la clave va acá, nunca en el código
       },
       body: JSON.stringify(cuerpo)
-    }, 45); // si en 45 segundos no contesta, se corta
+    }, SEGUNDOS_MAX_GEMINI); // si no contesta a tiempo, se corta
   } catch (error) {
     if (!error.tiempoAgotado) throw error;
-    // El modelo está trabado: se aparta 5 minutos y se prueba con el siguiente
-    return cambiarDeModelo(modelo, lista, modelo + " no respondió en 45 s",
+    // El modelo está trabado: se aparta 1 hora y se prueba con el siguiente
+    return cambiarDeModelo(modelo, lista, modelo + " no respondió en " + SEGUNDOS_MAX_GEMINI + " s", 60,
                            () => llamarGemini(instrucciones, contenidos, herramientas, razonamiento, reintento));
   }
 
@@ -191,7 +191,7 @@ async function llamarGemini(instrucciones, contenidos, herramientas, razonamient
 
     // 3) El modelo está saturado o con problemas (500, 503): se aparta 5 minutos
     if (respuesta.status >= 500) {
-      return cambiarDeModelo(modelo, lista, modelo + " está saturado",
+      return cambiarDeModelo(modelo, lista, modelo + " está saturado", 15,
                              () => llamarGemini(instrucciones, contenidos, herramientas, razonamiento, reintento));
     }
 
@@ -211,9 +211,13 @@ async function llamarGemini(instrucciones, contenidos, herramientas, razonamient
   return candidato.content;
 }
 
-// Aparta un modelo por 5 minutos, avisa y vuelve a intentar con el siguiente
-function cambiarDeModelo(modelo, lista, motivo, reintentar) {
-  marcarAgotado(modelo, false, 5);
+// Segundos máximos de espera para una respuesta de Gemini.
+// Una respuesta normal tarda menos de 15 s; si pasa de esto, el modelo está trabado.
+const SEGUNDOS_MAX_GEMINI = 25;
+
+// Aparta un modelo por unos minutos, avisa y vuelve a intentar con el siguiente
+function cambiarDeModelo(modelo, lista, motivo, minutos, reintentar) {
+  marcarAgotado(modelo, false, minutos);
   const siguiente = modeloEnUso(lista);
   if (!siguiente) throw new Error(motivo + " y no quedan otros modelos disponibles. Probá en unos minutos.");
   avisarEnChat(motivo + ". Pruebo con " + siguiente + ".");
