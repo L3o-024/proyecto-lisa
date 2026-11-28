@@ -119,7 +119,7 @@ function normalizarModelo(texto) {
 // Le pide a Google la lista de modelos de tu clave y elige el "flash"
 // más nuevo que sea estable (rápido y con buen límite gratuito).
 async function elegirModeloAutomatico() {
-  const respuesta = await fetch(
+  const respuesta = await conectar("Gemini",
     "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
     { headers: { "x-goog-api-key": leerClave() } }
   );
@@ -161,7 +161,7 @@ async function llamarGemini(instrucciones, contenidos, herramientas, reintento =
   const url = "https://generativelanguage.googleapis.com/v1beta/models/" +
               encodeURIComponent(leerModelo()) + ":generateContent";
 
-  const respuesta = await fetch(url, {
+  const respuesta = await conectar("Gemini", url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

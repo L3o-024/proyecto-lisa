@@ -5,6 +5,23 @@
 //  Cada personalidad dice cuáles puede usar en personalidades.js
 // ============================================================
 
+// ---------- Conexión con reintento ----------
+// Igual que fetch, pero si falla la conexión reintenta una vez y,
+// si vuelve a fallar, dice con qué servicio fue el problema.
+async function conectar(servicio, url, opciones) {
+  for (let intento = 1; intento <= 2; intento++) {
+    try {
+      return await fetch(url, opciones);
+    } catch (e) {
+      if (intento === 2) {
+        throw new Error("No pude conectar con " + servicio +
+                        ". Revisá la conexión a internet y probá de nuevo.");
+      }
+      await new Promise(listo => setTimeout(listo, 1500)); // espera 1,5 s
+    }
+  }
+}
+
 // ---------- Cómo se le describe cada herramienta a Gemini ----------
 const DECLARACIONES = {
   buscar_web: {
@@ -106,7 +123,7 @@ async function verUbicacion() {
   // Pasa las coordenadas a nombre de ciudad
   let ciudad = "", provincia = "", pais = "";
   try {
-    const r = await fetch("https://nominatim.openstreetmap.org/reverse?format=jsonv2" +
+    const r = await conectar("OpenStreetMap", "https://nominatim.openstreetmap.org/reverse?format=jsonv2" +
                           "&zoom=10&accept-language=es&lat=" + lat + "&lon=" + lon);
     const datos = await r.json();
     const d = datos.address || {};
@@ -143,7 +160,7 @@ const DESCRIPCION_CLIMA = {
 async function buscarLugar(nombre) {
   // "Rosario, Argentina" -> se busca "Rosario"
   const ciudad = nombre.split(",")[0].trim();
-  const r = await fetch("https://geocoding-api.open-meteo.com/v1/search?count=5&language=es&name=" +
+  const r = await conectar("Open-Meteo", "https://geocoding-api.open-meteo.com/v1/search?count=5&language=es&name=" +
                         encodeURIComponent(ciudad));
   const datos = await r.json();
   const resultados = datos.results || [];
@@ -185,7 +202,7 @@ async function verClima(lugar, dias) {
     "&current=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m" +
     "&daily=weather_code,temperature_2m_max,temperature_2m_min," +
     "precipitation_probability_max,precipitation_sum,wind_speed_10m_max";
-  const r = await fetch(url);
+  const r = await conectar("Open-Meteo", url);
   const datos = await r.json();
   if (!r.ok) throw new Error("Open-Meteo no respondió: " + (datos.reason || r.status));
 
@@ -231,7 +248,7 @@ async function buscarEnTavily(consulta, soloUltimaSemana) {
 
   let respuesta;
   try {
-    respuesta = await fetch("https://api.tavily.com/search", {
+    respuesta = await conectar("Tavily", "https://api.tavily.com/search", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -241,8 +258,8 @@ async function buscarEnTavily(consulta, soloUltimaSemana) {
     });
   } catch (e) {
     // Si el navegador bloquea la llamada (CORS) cae acá
-    throw new Error("No pude conectar con Tavily. Si pasa siempre, el navegador está " +
-                    "bloqueando la llamada y hay que agregar el intermediario.");
+    throw new Error("No pude conectar con Tavily (el buscador). Si pasa siempre, el " +
+                    "navegador está bloqueando la llamada y hay que agregar el intermediario.");
   }
   const datos = await respuesta.json();
   if (!respuesta.ok) {
