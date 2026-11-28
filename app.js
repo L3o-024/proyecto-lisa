@@ -147,13 +147,22 @@ async function elegirModeloAutomatico() {
 }
 
 // herramientas = lista de nombres, por ejemplo ["buscar_web", "ver_clima"]
-async function llamarGemini(instrucciones, contenidos, herramientas, reintento = false) {
+// Si el modelo rechaza el ajuste de razonamiento, se deja de mandar
+let razonamientoNoSoportado = false;
+
+// razonamiento: "bajo" (más rápido) o "alto" (piensa más, tarda más)
+async function llamarGemini(instrucciones, contenidos, herramientas, razonamiento, reintento = false) {
   if (!leerModelo()) await elegirModeloAutomatico();
 
   const cuerpo = {
     systemInstruction: { parts: [{ text: instrucciones }] },
     contents: contenidos
   };
+  if (razonamiento && !razonamientoNoSoportado) {
+    cuerpo.generationConfig = {
+      thinkingConfig: { thinkingLevel: razonamiento === "alto" ? "high" : "low" }
+    };
+  }
   if (herramientas.length > 0) {
     cuerpo.tools = [{ functionDeclarations: herramientas.map(n => DECLARACIONES[n]) }];
   }
@@ -174,11 +183,18 @@ async function llamarGemini(instrucciones, contenidos, herramientas, reintento =
   if (!respuesta.ok) {
     // Si el modelo no existe (o el nombre está mal), elige otro solo y reintenta una vez
     const detalle = (datos.error && datos.error.message) || "";
+
+    // Si el modelo no acepta el ajuste de razonamiento, se reintenta sin él
+    if (respuesta.status === 400 && /thinking/i.test(detalle) && cuerpo.generationConfig) {
+      razonamientoNoSoportado = true;
+      return llamarGemini(instrucciones, contenidos, herramientas, razonamiento, reintento);
+    }
+
     const modeloMalo = respuesta.status === 404 || /model/i.test(detalle) && respuesta.status === 400;
     if (modeloMalo && !reintento) {
       localStorage.removeItem("modeloGemini");
       await elegirModeloAutomatico();
-      return llamarGemini(instrucciones, contenidos, herramientas, true);
+      return llamarGemini(instrucciones, contenidos, herramientas, razonamiento, true);
     }
     throw new Error(explicarError(respuesta.status, datos));
   }
@@ -191,7 +207,8 @@ async function llamarGemini(instrucciones, contenidos, herramientas, reintento =
 
 // Conversa con Gemini. Si pide usar una herramienta (buscar, ubicación, clima),
 // la app la ejecuta, le devuelve el resultado y Gemini arma la respuesta final.
-async function preguntarAGemini(personalidad) {
+// avisar(texto) cambia el cartelito de espera ("Buscando en internet...")
+async function preguntarAGemini(personalidad, avisar = () => {}) {
   const instrucciones = await cargarInstrucciones(personalidad);
 
   // Copia de la charla para este turno (incluye los resultados de las herramientas)
@@ -201,7 +218,8 @@ async function preguntarAGemini(personalidad) {
   // Máximo 4 vueltas de herramientas por pregunta, para no gastar de más
   for (let vuelta = 0; vuelta <= 4; vuelta++) {
     const herramientas = vuelta < 4 ? (personalidad.herramientas || []) : [];
-    const contenido = await llamarGemini(instrucciones, contenidos, herramientas);
+    const contenido = await llamarGemini(instrucciones, contenidos, herramientas,
+                                         personalidad.razonamiento);
 
     const pedidos = contenido.parts.filter(p => p.functionCall);
     if (pedidos.length === 0) {
@@ -215,13 +233,22 @@ async function preguntarAGemini(personalidad) {
     const respuestas = [];
     for (const p of pedidos) {
       const nombre = p.functionCall.name;
+      avisar(QUE_ESTA_HACIENDO[nombre] || "Trabajando...");
       const resultado = await ejecutarHerramienta(nombre, p.functionCall.args || {}, personalidad, fuentes);
       respuestas.push({ functionResponse: { name: nombre, response: resultado } });
     }
     contenidos.push({ role: "user", parts: respuestas });
+    avisar("Armando la respuesta...");
   }
   throw new Error("Gemini no terminó de responder.");
 }
+
+// Textos del cartelito de espera según la herramienta
+const QUE_ESTA_HACIENDO = {
+  buscar_web: "Buscando en internet...",
+  ver_ubicacion: "Viendo dónde estás...",
+  ver_clima: "Viendo el clima..."
+};
 
 // Traduce los errores más comunes a algo entendible
 function explicarError(codigo, datos) {
@@ -312,7 +339,8 @@ formulario.addEventListener("submit", async (evento) => {
   const pensando = agregarMensaje("ia pensando", personalidadActual.nombre + " está pensando...");
 
   try {
-    const { texto: respuesta, fuentes } = await preguntarAGemini(personalidadActual);
+    const { texto: respuesta, fuentes } = await preguntarAGemini(personalidadActual,
+      texto => { pensando.textContent = texto; });
     pensando.remove();
     agregarMensaje("ia", markdownSimple(respuesta) + htmlFuentes(fuentes));
     historial.push({ role: "model", parts: [{ text: respuesta }] });
