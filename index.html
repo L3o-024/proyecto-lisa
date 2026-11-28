@@ -11,7 +11,11 @@
   <!-- Encabezado: avatar y nombre de la personalidad activa -->
   <header id="encabezado">
     <div id="avatar">L</div>
-    <div id="nombre-personalidad">Lisa</div>
+    <div id="titulo">
+      <div id="nombre-personalidad">Lisa</div>
+      <!-- Modelo en uso: se puede cambiar a mano. Si se agota, cambia solo. -->
+      <select id="selector-modelo" class="oculto" title="Modelo de Gemini"></select>
+    </div>
     <button id="boton-config" title="Configuración">⚙️</button>
   </header>
 
@@ -27,9 +31,6 @@
     </label>
     <label>Sobre mí (lo leen todas las personalidades)
       <textarea id="campo-sobre-mi" rows="10" placeholder="Ej: Vivo en Rosario, Santa Fe. Tengo una Yamaha YBR 125 2012. Uso Debian 13 con KDE."></textarea>
-    </label>
-    <label>Modelo
-      <input id="campo-modelo" type="text" placeholder="automático (dejalo vacío)">
     </label>
     <div class="fila-botones">
       <button id="boton-guardar">Guardar</button>
@@ -50,6 +51,7 @@
 
   <script src="personalidades.js"></script>
   <script src="herramientas.js"></script>
+  <script src="modelos.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

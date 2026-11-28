@@ -9,13 +9,11 @@ const campoMensaje = document.getElementById("campo-mensaje");
 const botonEnviar = document.getElementById("boton-enviar");
 const pantallaConfig = document.getElementById("pantalla-config");
 const campoClave = document.getElementById("campo-clave");
-const campoModelo = document.getElementById("campo-modelo");
 const campoClaveTavily = document.getElementById("campo-clave-tavily");
 const campoSobreMi = document.getElementById("campo-sobre-mi");
 const mensajeConfig = document.getElementById("mensaje-config");
 
-// El modelo se elige solo (ver elegirModeloAutomatico). Google da de baja
-// modelos viejos seguido, así que no conviene dejar uno fijo en el código.
+// El modelo lo maneja modelos.js: lista, selector y cambio automático.
 
 // Personalidad que está hablando ahora
 let personalidadActual = PERSONALIDADES.lisa;
@@ -36,15 +34,11 @@ function leerClaveTavily() {
 function leerSobreMi() {
   return localStorage.getItem("sobreMi") || "";
 }
-function leerModelo() {
-  return localStorage.getItem("modeloGemini") || "";
-}
 
 function mostrarConfig() {
   campoClave.value = leerClave();
   campoClaveTavily.value = leerClaveTavily();
   campoSobreMi.value = leerSobreMi();
-  campoModelo.value = leerModelo();
   mensajeConfig.textContent = "";
   pantallaConfig.classList.remove("oculto");
 }
@@ -64,10 +58,8 @@ document.getElementById("boton-guardar").addEventListener("click", () => {
   localStorage.setItem("claveGemini", clave);
   localStorage.setItem("claveTavily", claveTavily);
   localStorage.setItem("sobreMi", campoSobreMi.value.trim());
-  const modelo = normalizarModelo(campoModelo.value);
-  if (modelo) localStorage.setItem("modeloGemini", modelo);
-  else localStorage.removeItem("modeloGemini"); // vacío = automático
   pantallaConfig.classList.add("oculto");
+  prepararSelector();
   campoMensaje.focus();
 });
 
@@ -110,49 +102,21 @@ async function cargarInstrucciones(personalidad) {
 // ============================================================
 //  Llamada a Gemini
 // ============================================================
-// Limpia lo que se escribe en el campo Modelo:
-// "Models/Gemini 3 Flash " -> "gemini-3-flash"
-function normalizarModelo(texto) {
-  return texto.trim().toLowerCase().replace(/^models\//, "").replace(/\s+/g, "-");
-}
-
-// Le pide a Google la lista de modelos de tu clave y elige el "flash"
-// más nuevo que sea estable (rápido y con buen límite gratuito).
-async function elegirModeloAutomatico() {
-  const respuesta = await conectar("Gemini",
-    "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
-    { headers: { "x-goog-api-key": leerClave() } }
-  );
-  const datos = await respuesta.json();
-  if (!respuesta.ok) throw new Error(explicarError(respuesta.status, datos));
-
-  const candidatos = (datos.models || [])
-    .filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
-    .map(m => m.name.replace(/^models\//, ""))
-    // solo modelos "gemini-<versión>-flash", sin variantes especiales
-    .filter(n => /^gemini-[\d.]+-flash/.test(n))
-    .filter(n => !/(lite|image|tts|live|audio|embedding|thinking|computer)/.test(n));
-
-  if (candidatos.length === 0) {
-    throw new Error("No encontré un modelo Gemini Flash disponible para tu clave.");
-  }
-
-  // Orden: primero los estables (sin "preview"/"exp"), después la versión más alta
-  const version = n => parseFloat(n.match(/^gemini-([\d.]+)/)[1]);
-  const esPrueba = n => /(preview|exp)/.test(n) ? 1 : 0;
-  candidatos.sort((a, b) => esPrueba(a) - esPrueba(b) || version(b) - version(a) || a.length - b.length);
-
-  localStorage.setItem("modeloGemini", candidatos[0]);
-  return candidatos[0];
-}
-
-// herramientas = lista de nombres, por ejemplo ["buscar_web", "ver_clima"]
 // Si el modelo rechaza el ajuste de razonamiento, se deja de mandar
 let razonamientoNoSoportado = false;
 
+// herramientas = lista de nombres, por ejemplo ["buscar_web", "ver_clima"]
 // razonamiento: "bajo" (más rápido) o "alto" (piensa más, tarda más)
 async function llamarGemini(instrucciones, contenidos, herramientas, razonamiento, reintento = false) {
-  if (!leerModelo()) await elegirModeloAutomatico();
+  // ¿Qué modelo usar? (ver modelos.js)
+  const lista = await cargarListaModelos();
+  const modelo = modeloEnUso(lista);
+  if (!modelo) {
+    throw new Error("Se terminó el límite gratis de todos los modelos. Si fue el límite " +
+                    "por minuto, esperá un minuto. Si fue el diario, se renueva a la " +
+                    "medianoche de California (4 o 5 de la mañana en Argentina).");
+  }
+  actualizarSelector(lista, modelo);
 
   const cuerpo = {
     systemInstruction: { parts: [{ text: instrucciones }] },
@@ -167,9 +131,7 @@ async function llamarGemini(instrucciones, contenidos, herramientas, razonamient
     cuerpo.tools = [{ functionDeclarations: herramientas.map(n => DECLARACIONES[n]) }];
   }
 
-  const url = "https://generativelanguage.googleapis.com/v1beta/models/" +
-              encodeURIComponent(leerModelo()) + ":generateContent";
-
+  const url = URL_MODELOS + "/" + encodeURIComponent(modelo) + ":generateContent";
   const respuesta = await conectar("Gemini", url, {
     method: "POST",
     headers: {
@@ -181,22 +143,33 @@ async function llamarGemini(instrucciones, contenidos, herramientas, razonamient
 
   const datos = await respuesta.json();
   if (!respuesta.ok) {
-    // Si el modelo no existe (o el nombre está mal), elige otro solo y reintenta una vez
     const detalle = (datos.error && datos.error.message) || "";
 
-    // Si el modelo no acepta el ajuste de razonamiento, se reintenta sin él
+    // 1) El modelo no acepta el ajuste de razonamiento: se reintenta sin él
     if (respuesta.status === 400 && /thinking/i.test(detalle) && cuerpo.generationConfig) {
       razonamientoNoSoportado = true;
       return llamarGemini(instrucciones, contenidos, herramientas, razonamiento, reintento);
     }
 
-    const modeloMalo = respuesta.status === 404 || /model/i.test(detalle) && respuesta.status === 400;
+    // 2) Se agotó el límite gratis de este modelo: pasa al siguiente de la lista
+    if (respuesta.status === 429) {
+      const esDiario = JSON.stringify(datos).includes("PerDay");
+      marcarAgotado(modelo, esDiario);
+      const siguiente = modeloEnUso(lista);
+      if (siguiente) {
+        avisarEnChat("Se agotó el límite de " + modelo + ". Sigo con " + siguiente + ".");
+      }
+      return llamarGemini(instrucciones, contenidos, herramientas, razonamiento, reintento);
+    }
+
+    // 3) El modelo ya no existe: se renueva la lista y se reintenta una vez
+    const modeloMalo = respuesta.status === 404 || (/model/i.test(detalle) && respuesta.status === 400);
     if (modeloMalo && !reintento) {
-      localStorage.removeItem("modeloGemini");
-      await elegirModeloAutomatico();
+      localStorage.removeItem("modeloElegido");
+      await cargarListaModelos(true);
       return llamarGemini(instrucciones, contenidos, herramientas, razonamiento, true);
     }
-    throw new Error(explicarError(respuesta.status, datos));
+    throw new Error(explicarError(respuesta.status, datos, modelo));
   }
   const candidato = datos.candidates && datos.candidates[0];
   if (!candidato || !candidato.content || !candidato.content.parts) {
@@ -251,11 +224,11 @@ const QUE_ESTA_HACIENDO = {
 };
 
 // Traduce los errores más comunes a algo entendible
-function explicarError(codigo, datos) {
+function explicarError(codigo, datos, modelo = "") {
   const detalle = (datos && datos.error && datos.error.message) || "";
   if (codigo === 400 && detalle.includes("API key")) return "La clave de Gemini no es válida. Revisala en ⚙️.";
   if (codigo === 403) return "La clave no tiene permiso para usar este modelo.";
-  if (codigo === 404) return "No existe el modelo \"" + leerModelo() + "\". Revisalo en ⚙️.";
+  if (codigo === 404) return "No existe el modelo \"" + modelo + "\".";
   if (codigo === 429) return "Se pasó el límite gratuito de Gemini. Esperá un rato y probá de nuevo.";
   return "Error " + codigo + ": " + detalle;
 }
@@ -302,6 +275,11 @@ function agregarMensaje(tipo, contenidoHtml) {
   chat.appendChild(burbuja);
   chat.scrollTop = chat.scrollHeight;
   return burbuja;
+}
+
+// Aviso chiquito en el medio del chat
+function avisarEnChat(texto) {
+  agregarMensaje("aviso", markdownSimple(texto));
 }
 
 function htmlFuentes(fuentes) {
@@ -368,3 +346,4 @@ campoMensaje.addEventListener("keydown", (evento) => {
 document.documentElement.style.setProperty("--color-personalidad", personalidadActual.color);
 agregarMensaje("ia", markdownSimple("Hola, soy **Lisa**. ¿En qué te ayudo?"));
 if (!leerClave() || !leerClaveTavily()) mostrarConfig();
+prepararSelector();
