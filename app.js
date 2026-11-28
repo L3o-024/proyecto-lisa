@@ -71,6 +71,10 @@ document.getElementById("boton-guardar").addEventListener("click", () => {
   campoMensaje.focus();
 });
 
+document.getElementById("boton-cerrar-config").addEventListener("click", () => {
+  pantallaConfig.classList.add("oculto");
+});
+
 document.getElementById("boton-borrar-clave").addEventListener("click", () => {
   localStorage.removeItem("claveGemini");
   localStorage.removeItem("claveTavily");

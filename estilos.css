@@ -53,10 +53,15 @@ body {
 }
 
 /* ---------- Configuración ---------- */
+/* La configuración se abre como pantalla completa encima del chat,
+   con su propio scroll, así la barra de escribir no tapa los botones */
 #pantalla-config {
-  padding: 16px;
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  overflow-y: auto;
+  padding: 16px 16px 40px;
   background: white;
-  border-bottom: 1px solid var(--borde);
 }
 #pantalla-config h2 { margin-top: 0; }
 #pantalla-config label { display: block; margin: 10px 0; font-weight: bold; }
@@ -71,7 +76,7 @@ body {
   border-radius: 6px;
   font-family: inherit;
 }
-.fila-botones { display: flex; gap: 8px; }
+.fila-botones { display: flex; flex-wrap: wrap; gap: 8px; }
 #mensaje-config { color: #b00020; }
 
 .oculto { display: none; }
