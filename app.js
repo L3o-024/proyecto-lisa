@@ -3,7 +3,7 @@
 // ============================================================
 
 // Versión de la app: se cambia en cada publicación, así se ve si el celu tiene la última
-const VERSION_APP = "2026-11-29 · 11:10 (etapa 2)";
+const VERSION_APP = "2026-11-29 · 11:15 (etapa 2)";
 
 // ---------- Referencias a los elementos de la página ----------
 const chat = document.getElementById("chat");
@@ -244,6 +244,22 @@ async function preguntarAGemini(personalidad, avisar = () => {}) {
 
   // Copia de la charla para este turno (incluye los resultados de las herramientas)
   const contenidos = [...historial];
+
+  // Algunos modelos ignoran la fecha de las instrucciones y dicen la de su
+  // entrenamiento. Por eso se la pegamos también al último mensaje del usuario
+  // (solo en lo que se manda; en pantalla no se ve).
+  const ahora = new Date().toLocaleString("es-AR", {
+    weekday: "long", day: "numeric", month: "long", year: "numeric",
+    hour: "2-digit", minute: "2-digit"
+  });
+  for (let i = contenidos.length - 1; i >= 0; i--) {
+    const m = contenidos[i];
+    if (m.role === "user" && m.parts[0] && typeof m.parts[0].text === "string") {
+      contenidos[i] = { role: "user", parts: [{ text:
+        "[Fecha y hora actual: " + ahora + ". Usá esta fecha, no otra.]\n" + m.parts[0].text }] };
+      break;
+    }
+  }
   const fuentes = [];
 
   // Máximo 4 vueltas de herramientas por pregunta, para no gastar de más
