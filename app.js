@@ -3,7 +3,7 @@
 // ============================================================
 
 // Versión de la app: se cambia en cada publicación, así se ve si el celu tiene la última
-const VERSION_APP = "2026-11-29 · 00:35 (etapa 2)";
+const VERSION_APP = "2026-11-29 · 10:10 (etapa 2)";
 
 // ---------- Referencias a los elementos de la página ----------
 const chat = document.getElementById("chat");
@@ -131,6 +131,7 @@ async function cargarInstrucciones(personalidad) {
 // ============================================================
 // Si el modelo rechaza el ajuste de razonamiento, se deja de mandar
 let razonamientoNoSoportado = false;
+const USAR_RAZONAMIENTO = false;
 
 // herramientas = lista de nombres, por ejemplo ["buscar_web", "ver_clima"]
 // razonamiento: "bajo" (más rápido) o "alto" (piensa más, tarda más)
@@ -149,7 +150,9 @@ async function llamarGemini(instrucciones, contenidos, herramientas, razonamient
     systemInstruction: { parts: [{ text: instrucciones }] },
     contents: contenidos
   };
-  if (razonamiento && !razonamientoNoSoportado) {
+  // El ajuste de razonamiento quedó APAGADO: desde que se agregó, los modelos 3.7 y 3.8
+  // empezaron a colgarse. Para volver a probarlo, poner USAR_RAZONAMIENTO = true.
+  if (USAR_RAZONAMIENTO && razonamiento && !razonamientoNoSoportado) {
     cuerpo.generationConfig = {
       thinkingConfig: { thinkingLevel: razonamiento === "alto" ? "high" : "low" }
     };
@@ -346,12 +349,70 @@ function markdownSimple(texto) {
   return html;
 }
 
+// ============================================================
+//  Guardar la charla (si el celu cierra la pestaña, al volver sigue ahí)
+// ============================================================
+function claveDePersonalidad(p) {
+  return Object.keys(PERSONALIDADES).find(k => PERSONALIDADES[k] === p) || "lisa";
+}
+
+function guardarCharla() {
+  // Se guarda la pantalla sin el cartelito de "pensando..."
+  const copia = chat.cloneNode(true);
+  copia.querySelectorAll(".pensando, .reintentar").forEach(e => e.remove());
+  try {
+    localStorage.setItem("charla", JSON.stringify({
+      html: copia.innerHTML,
+      historial,
+      personalidad: claveDePersonalidad(personalidadActual)
+    }));
+  } catch (e) {
+    // si no hay lugar, no se guarda; la app sigue andando
+  }
+}
+
+// Al abrir la app: si había una charla guardada, la vuelve a mostrar.
+// Devuelve true si encontró una.
+function recuperarCharla() {
+  let guardada;
+  try { guardada = JSON.parse(localStorage.getItem("charla") || "null"); } catch (e) { guardada = null; }
+  if (!guardada || !guardada.html) return false;
+
+  chat.innerHTML = guardada.html;
+  historial = guardada.historial || [];
+  cambiarPersonalidad(PERSONALIDADES[guardada.personalidad] || PERSONALIDADES.lisa);
+  chat.scrollTop = chat.scrollHeight;
+
+  // Si lo último es una pregunta sin respuesta, se cortó mientras pensaba
+  const ultimo = historial[historial.length - 1];
+  if (ultimo && ultimo.role === "user") {
+    const aviso = agregarMensaje("aviso reintentar",
+      "La respuesta anterior se cortó (el celu cerró la app mientras pensaba). " +
+      '<button class="boton-reintentar">Reintentar</button>');
+    aviso.querySelector("button").addEventListener("click", () => {
+      aviso.remove();
+      responderYDerivar(ultimo.parts.map(p => p.text || "").join(""));
+    });
+  }
+  return true;
+}
+
+// Borra la charla y empieza de cero con Lisa
+function nuevaCharla() {
+  chat.innerHTML = "";
+  historial = [];
+  cambiarPersonalidad(PERSONALIDADES.lisa);
+  agregarMensaje("ia", markdownSimple("Hola, soy **Lisa**. ¿En qué te ayudo?"));
+  localStorage.removeItem("charla");
+}
+
 function agregarMensaje(tipo, contenidoHtml) {
   const burbuja = document.createElement("div");
   burbuja.className = "mensaje " + tipo;
   burbuja.innerHTML = contenidoHtml;
   chat.appendChild(burbuja);
   chat.scrollTop = chat.scrollHeight;
+  guardarCharla();
   return burbuja;
 }
 
@@ -442,12 +503,14 @@ async function responder() {
     burbuja.querySelector(".quien").style.color = personalidad.color;
 
     historial.push({ role: "model", parts: [{ text: visible }] });
+    guardarCharla();
     return texto;
   } catch (error) {
     pensando.remove();
     agregarMensaje("error", markdownSimple(error.message) +
                             '<div class="tiempo">⏱ ' + segundos() + "</div>");
     historial.pop(); // se saca la pregunta que falló, para poder reintentar
+    guardarCharla();
     return null;
   } finally {
     clearInterval(relojEspera);
@@ -473,11 +536,16 @@ formulario.addEventListener("submit", async (evento) => {
   agregarMensaje("usuario", markdownSimple(pedido));
   campoMensaje.value = "";
   historial.push({ role: "user", parts: [{ text: pedido }] });
+  guardarCharla();
 
+  await responderYDerivar(pedido);
+});
+
+// Pide la respuesta y, si la personalidad deriva con [DERIVAR:Nombre], cambia de
+// personalidad y la nueva recibe el pedido original. Máximo 2 pases, para no quedar
+// en un ida y vuelta.
+async function responderYDerivar(pedido) {
   let respuesta = await responder();
-
-  // Derivación: si la respuesta trae [DERIVAR:Nombre], se cambia de personalidad
-  // y la nueva recibe el pedido original. Máximo 2 pases, para no quedar en un ida y vuelta.
   for (let pases = 0; respuesta && pases < 2; pases++) {
     const marca = respuesta.match(MARCA_DERIVAR);
     if (!marca) break;
@@ -496,7 +564,7 @@ formulario.addEventListener("submit", async (evento) => {
       "Pedido del usuario: " + pedido }] }];
     respuesta = await responder();
   }
-});
+}
 
 // Enter envía, Shift+Enter hace salto de línea
 campoMensaje.addEventListener("keydown", (evento) => {
@@ -509,8 +577,18 @@ campoMensaje.addEventListener("keydown", (evento) => {
 // ============================================================
 //  Al abrir la app
 // ============================================================
-cambiarPersonalidad(PERSONALIDADES.lisa);
-agregarMensaje("ia", markdownSimple("Hola, soy **Lisa**. ¿En qué te ayudo?"));
+// Si es una versión nueva de la app, se olvidan los modelos apartados
+// (puede que con la versión nueva ya anden)
+if (localStorage.getItem("versionVista") !== VERSION_APP) {
+  localStorage.removeItem("modelosAgotados");
+  localStorage.setItem("versionVista", VERSION_APP);
+}
+
+if (!recuperarCharla()) nuevaCharla();
+document.getElementById("boton-nueva-charla").addEventListener("click", () => {
+  nuevaCharla();
+  pantallaConfig.classList.add("oculto");
+});
 document.getElementById("version-app").textContent = VERSION_APP;
 
 // Le pide al navegador que no borre los datos guardados (claves y "Sobre mí")

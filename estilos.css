@@ -212,3 +212,5 @@ button:disabled { opacity: 0.5; cursor: default; }
 .tabla table { border-collapse: collapse; font-size: 0.85rem; }
 .tabla th, .tabla td { border: 1px solid var(--borde); padding: 4px 6px; text-align: left; vertical-align: top; }
 .tabla th { background: #f0f0f4; }
+
+.boton-reintentar { margin-left: 8px; padding: 4px 10px; font-size: 0.8rem; }
