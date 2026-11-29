@@ -128,3 +128,62 @@ async function prepararSelector() {
     // Si falla acá no pasa nada: se vuelve a intentar al mandar el primer mensaje
   }
 }
+
+// ============================================================
+//  Probar modelos: le manda un "hola" a cada uno al mismo tiempo
+//  y muestra una tabla con el resultado y el tiempo.
+// ============================================================
+async function probarUnModelo(modelo) {
+  const inicio = Date.now();
+  const segundos = () => ((Date.now() - inicio) / 1000).toFixed(1).replace(".", ",") + " s";
+  try {
+    const r = await conectar("Gemini", URL_MODELOS + "/" + encodeURIComponent(modelo) + ":generateContent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": leerClave() },
+      body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "Respondé solo: ok" }] }] })
+    }, 20);
+    if (r.ok) return { modelo, anda: true, resultado: "✅ Responde", tiempo: segundos() };
+
+    const datos = await r.json().catch(() => ({}));
+    if (r.status === 429) {
+      marcarAgotado(modelo, JSON.stringify(datos).includes("PerDay"));
+      return { modelo, anda: false, resultado: "⛔ Sin cupo gratis", tiempo: segundos() };
+    }
+    if (r.status >= 500) {
+      marcarAgotado(modelo, false, 15);
+      return { modelo, anda: false, resultado: "⚠️ Saturado", tiempo: segundos() };
+    }
+    marcarAgotado(modelo, true);
+    return { modelo, anda: false, resultado: "❌ Error " + r.status, tiempo: segundos() };
+  } catch (e) {
+    if (e.tiempoAgotado) {
+      marcarAgotado(modelo, false, 60);
+      return { modelo, anda: false, resultado: "⏳ No respondió en 20 s", tiempo: segundos() };
+    }
+    return { modelo, anda: false, resultado: "❌ Sin conexión", tiempo: segundos() };
+  }
+}
+
+document.getElementById("boton-probar-modelos").addEventListener("click", async () => {
+  const caja = document.getElementById("resultado-modelos");
+  const boton = document.getElementById("boton-probar-modelos");
+  if (!leerClave()) { caja.textContent = "Primero cargá la clave de Gemini."; return; }
+
+  boton.disabled = true;
+  caja.textContent = "Probando... (puede tardar hasta 20 segundos)";
+  try {
+    const lista = await cargarListaModelos(true); // lista fresca de Google
+    const resultados = await Promise.all(lista.map(probarUnModelo));
+
+    let html = '<div class="tabla"><table><tr><th>Modelo</th><th>Resultado</th><th>Tiempo</th></tr>';
+    for (const r of resultados) {
+      html += "<tr><td>" + r.modelo + "</td><td>" + r.resultado + "</td><td>" + r.tiempo + "</td></tr>";
+    }
+    caja.innerHTML = html + "</table></div>";
+    actualizarSelector(lista, modeloEnUso(lista));
+  } catch (e) {
+    caja.textContent = e.message;
+  } finally {
+    boton.disabled = false;
+  }
+});

@@ -3,7 +3,7 @@
 // ============================================================
 
 // Versión de la app: se cambia en cada publicación, así se ve si el celu tiene la última
-const VERSION_APP = "2026-11-28 · 21:15 (etapa 2)";
+const VERSION_APP = "2026-11-29 · 00:35 (etapa 2)";
 
 // ---------- Referencias a los elementos de la página ----------
 const chat = document.getElementById("chat");
