@@ -43,6 +43,7 @@ async function cargarListaModelos(forzar = false) {
     .filter(n => /^gemini-[\d.]+-(flash|pro)/.test(n))
     .filter(n => !/(image|tts|live|audio|embedding|thinking|computer|robotics|native)/.test(n))
     .filter(n => !/-\d{3}$/.test(n)) // saca copias con número fijo (ej: -001)
+    .filter(n => !leerInexistentes().includes(n)) // Google los lista pero ya no andan (404)
     .sort((a, b) => grupoDelModelo(a) - grupoDelModelo(b) ||
                     versionDelModelo(b) - versionDelModelo(a) ||
                     a.length - b.length);
@@ -52,6 +53,16 @@ async function cargarListaModelos(forzar = false) {
   localStorage.setItem("listaModelos", JSON.stringify(lista));
   localStorage.setItem("listaModelosFecha", hoy);
   return lista;
+}
+
+// ---------- Modelos que Google lista pero dan 404 (dados de baja) ----------
+function leerInexistentes() {
+  try { return JSON.parse(localStorage.getItem("modelosInexistentes") || "[]"); } catch (e) { return []; }
+}
+function marcarInexistente(modelo) {
+  const lista = leerInexistentes();
+  if (!lista.includes(modelo)) lista.push(modelo);
+  localStorage.setItem("modelosInexistentes", JSON.stringify(lista));
 }
 
 // ---------- Modelos agotados ----------
@@ -142,7 +153,8 @@ async function probarUnModelo(modelo) {
       headers: { "Content-Type": "application/json", "x-goog-api-key": leerClave() },
       body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "Respondé solo: ok" }] }] })
     }, 20);
-    if (r.ok) return { modelo, anda: true, resultado: "✅ Responde", tiempo: segundos() };
+    if (r.ok) return { modelo, anda: true, resultado: "✅ Responde", tiempo: segundos(),
+                       ms: Date.now() - inicio };
 
     const datos = await r.json().catch(() => ({}));
     if (r.status === 429) {
@@ -152,6 +164,10 @@ async function probarUnModelo(modelo) {
     if (r.status >= 500) {
       marcarAgotado(modelo, false, 15);
       return { modelo, anda: false, resultado: "⚠️ Saturado", tiempo: segundos() };
+    }
+    if (r.status === 404) {
+      marcarInexistente(modelo); // no se vuelve a mostrar
+      return { modelo, anda: false, resultado: "❌ Ya no existe (se quita)", tiempo: segundos() };
     }
     marcarAgotado(modelo, true);
     return { modelo, anda: false, resultado: "❌ Error " + r.status, tiempo: segundos() };
@@ -179,8 +195,20 @@ document.getElementById("boton-probar-modelos").addEventListener("click", async 
     for (const r of resultados) {
       html += "<tr><td>" + r.modelo + "</td><td>" + r.resultado + "</td><td>" + r.tiempo + "</td></tr>";
     }
-    caja.innerHTML = html + "</table></div>";
-    actualizarSelector(lista, modeloEnUso(lista));
+    // Elige como preferido el más rápido de los que respondieron
+    // (primero entre los Flash "normales"; si no anda ninguno, cualquiera)
+    const andan = resultados.filter(r => r.anda).sort((a, b) => a.ms - b.ms);
+    const elegido = andan.find(r => !/(lite|pro)/.test(r.modelo)) || andan[0];
+    if (elegido) {
+      localStorage.setItem("modeloElegido", elegido.modelo);
+      html += "</table></div><p>Elegí <strong>" + elegido.modelo + "</strong>: fue el más rápido (" +
+              elegido.tiempo + "). Lo podés cambiar arriba.</p>";
+    } else {
+      html += "</table></div><p>No respondió ninguno. Probá de nuevo en unos minutos.</p>";
+    }
+    caja.innerHTML = html;
+    const listaNueva = await cargarListaModelos(true); // sin los que ya no existen
+    actualizarSelector(listaNueva, modeloEnUso(listaNueva));
   } catch (e) {
     caja.textContent = e.message;
   } finally {

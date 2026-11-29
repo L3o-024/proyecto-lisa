@@ -3,7 +3,7 @@
 // ============================================================
 
 // Versión de la app: se cambia en cada publicación, así se ve si el celu tiene la última
-const VERSION_APP = "2026-11-29 · 10:10 (etapa 2)";
+const VERSION_APP = "2026-11-29 · 11:10 (etapa 2)";
 
 // ---------- Referencias a los elementos de la página ----------
 const chat = document.getElementById("chat");
@@ -209,6 +209,7 @@ async function llamarGemini(instrucciones, contenidos, herramientas, razonamient
     // 4) El modelo ya no existe: se renueva la lista y se reintenta una vez
     const modeloMalo = respuesta.status === 404 || (/model/i.test(detalle) && respuesta.status === 400);
     if (modeloMalo && !reintento) {
+      if (respuesta.status === 404) marcarInexistente(modelo);
       localStorage.removeItem("modeloElegido");
       await cargarListaModelos(true);
       return llamarGemini(instrucciones, contenidos, herramientas, razonamiento, true);
