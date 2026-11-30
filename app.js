@@ -3,7 +3,7 @@
 // ============================================================
 
 // Versión de la app: se cambia en cada publicación, así se ve si el celu tiene la última
-const VERSION_APP = "2026-11-29 · 11:15 (etapa 2)";
+const VERSION_APP = "2026-11-30 · 10:00 (etapa 3: app instalable)";
 
 // ---------- Referencias a los elementos de la página ----------
 const chat = document.getElementById("chat");
@@ -76,8 +76,15 @@ document.getElementById("boton-actualizar").addEventListener("click", async () =
   mensajeConfig.textContent = "Buscando actualización...";
   const archivos = ["./", "index.html", "estilos.css", "app.js", "herramientas.js",
                     "modelos.js", "personalidades.js", "personalidades/_comun.md",
+                    "manifest.json", "sw.js",
                     ...Object.values(PERSONALIDADES).map(p => p.archivo)];
   try {
+    // Borra las copias guardadas para usar sin internet y busca un service worker nuevo
+    if (window.caches) for (const nombre of await caches.keys()) await caches.delete(nombre);
+    if (navigator.serviceWorker) {
+      const registro = await navigator.serviceWorker.getRegistration();
+      if (registro) await registro.update();
+    }
     await Promise.all(archivos.map(a => fetch(a, { cache: "reload" })));
   } catch (e) {
     // si alguno falla, igual se recarga
@@ -614,3 +621,8 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 
 if (!leerClave() || !leerClaveTavily()) mostrarConfig();
 prepararSelector();
+
+// Registra el service worker: permite instalar Lisa como app y abrirla sin internet
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
