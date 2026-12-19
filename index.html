@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
   <title>Lisa</title>
   <link rel="stylesheet" href="estilos.css">
+  <link rel="stylesheet" href="avatares.css">
   <!-- Para instalarla como app -->
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#8a4fff">
@@ -16,7 +17,8 @@
 
   <!-- Encabezado: avatar y nombre de la personalidad activa -->
   <header id="encabezado">
-    <div id="avatar">🔎</div>
+    <!-- El dibujo animado lo pone app.js con avatares.js -->
+    <div id="avatar" class="avatar-animado"></div>
     <div id="titulo">
       <div id="nombre-personalidad">Lisa</div>
       <!-- Modelo en uso: se puede cambiar a mano. Si se agota, cambia solo. -->
@@ -69,6 +71,7 @@
   </form>
 
   <script src="personalidades.js"></script>
+  <script src="avatares.js"></script>
   <script src="herramientas.js"></script>
   <script src="modelos.js"></script>
   <script src="app.js"></script>

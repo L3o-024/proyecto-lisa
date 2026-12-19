@@ -3,7 +3,7 @@
 // ============================================================
 
 // Versión de la app: se cambia en cada publicación, así se ve si el celu tiene la última
-const VERSION_APP = "2026-11-30 · 10:00 (etapa 3: app instalable)";
+const VERSION_APP = "2026-12-19 · 08:00 (etapa 3: avatares animados)";
 
 // ---------- Referencias a los elementos de la página ----------
 const chat = document.getElementById("chat");
@@ -465,10 +465,28 @@ const avatar = document.getElementById("avatar");
 const nombrePersonalidad = document.getElementById("nombre-personalidad");
 const botonVolver = document.getElementById("boton-volver");
 
+// Estado del avatar animado: "" (quieta), "pensando", "hablando" o "escuchando".
+// La animación de cada estado está en avatares.css.
+let relojHablando = null;
+function estadoAvatar(estado) {
+  clearTimeout(relojHablando);
+  avatar.className = "avatar-animado " + estado;
+}
+
+// Hace "hablar" al avatar un rato según el largo de la respuesta
+// (entre 1,5 y 6 segundos). Cuando haya voz, va a hablar mientras suena.
+function hablarUnRato(texto) {
+  estadoAvatar("hablando");
+  const ms = Math.min(6000, 1500 + texto.length * 15);
+  relojHablando = setTimeout(() => estadoAvatar(""), ms);
+}
+
 function cambiarPersonalidad(personalidad) {
   personalidadActual = personalidad;
   document.documentElement.style.setProperty("--color-personalidad", personalidad.color);
-  avatar.textContent = personalidad.avatar;
+  // Dibujo animado de la personalidad (avatares.js). La clave es el nombre en minúsculas.
+  avatar.innerHTML = dibujarAvatar(personalidad.nombre.toLowerCase());
+  estadoAvatar("");
   nombrePersonalidad.textContent = personalidad.nombre;
   campoMensaje.placeholder = "Escribile a " + personalidad.nombre + "...";
   botonVolver.classList.toggle("oculto", personalidad === PERSONALIDADES.lisa);
@@ -499,6 +517,7 @@ const MARCA_DERIVAR = /\[DERIVAR:\s*([^\]\s]+)\s*\]/i;
 async function responder() {
   const personalidad = personalidadActual;
   botonEnviar.disabled = true;
+  estadoAvatar("pensando");
   const pensando = agregarMensaje("ia pensando", "");
 
   // Cartelito de espera con segundos, para ver que la app sigue viva
@@ -528,9 +547,11 @@ async function responder() {
 
     historial.push({ role: "model", parts: [{ text: visible }] });
     guardarCharla();
+    hablarUnRato(visible);
     return texto;
   } catch (error) {
     pensando.remove();
+    estadoAvatar("");
     agregarMensaje("error", markdownSimple(error.message) +
                             '<div class="tiempo">⏱ ' + segundos() + "</div>");
     historial.pop(); // se saca la pregunta que falló, para poder reintentar

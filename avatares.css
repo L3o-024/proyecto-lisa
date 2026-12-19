@@ -1,0 +1,68 @@
+/* Animaciones de los avatares (ver avatares.js).
+   El contenedor tiene la clase "avatar-animado" y, según el momento,
+   "pensando", "hablando" o "escuchando". Sin ninguna, está quieta. */
+
+.avatar-animado svg { width: 100%; height: 100%; overflow: visible; display: block; }
+
+/* Cada parte que se mueve gira o se estira desde su propio centro */
+.avatar-animado .cuerpo,
+.avatar-animado .ojos,
+.avatar-animado .boca,
+.avatar-animado .onda,
+.avatar-animado .extra,
+.avatar-animado .vapor { transform-box: fill-box; transform-origin: center; }
+
+/* Quieta: respira (sube y baja apoyada en la base) y parpadea */
+.avatar-animado .cuerpo { transform-origin: center bottom; animation: respirar 3.2s ease-in-out infinite; }
+.avatar-animado .ojos { animation: parpadeo 4.5s infinite; }
+.avatar-animado .pupilas { transition: transform 0.3s; }
+
+@keyframes respirar { 0%, 100% { transform: translateY(0) scale(1, 1); } 50% { transform: translateY(-2px) scale(1.02, 0.98); } }
+@keyframes parpadeo { 0%, 90%, 100% { transform: scaleY(1); } 93% { transform: scaleY(0.1); } 96% { transform: scaleY(1); } }
+
+/* Boca: la sonrisa se ve quieta; la boca abierta solo al hablar */
+.avatar-animado .boca { display: none; }
+.avatar-animado.hablando .sonrisa { display: none; }
+.avatar-animado.hablando .boca { display: inline; animation: hablar 0.28s ease-in-out infinite alternate; }
+.avatar-animado.hablando .cuerpo { animation-duration: 0.9s; }
+@keyframes hablar { from { transform: scaleY(0.25); } to { transform: scaleY(1); } }
+
+/* Pensando: mira para arriba, se inclina y aparecen los puntitos */
+.avatar-animado .puntos circle { opacity: 0; }
+.avatar-animado.pensando .pupilas { transform: translate(3px, -4px); }
+.avatar-animado.pensando .cuerpo { animation: pensar 2.4s ease-in-out infinite; }
+.avatar-animado.pensando .puntos circle { animation: punto 1.2s infinite; }
+.avatar-animado.pensando .puntos circle:nth-child(2) { animation-delay: 0.2s; }
+.avatar-animado.pensando .puntos circle:nth-child(3) { animation-delay: 0.4s; }
+@keyframes pensar { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(-8deg) translateY(-2px); } }
+@keyframes punto { 0%, 100% { opacity: 0.15; } 50% { opacity: 1; } }
+
+/* Escuchando: ojos grandes y una onda que late alrededor */
+.avatar-animado .onda { opacity: 0; }
+.avatar-animado.escuchando .ojos { transform: scale(1.15); animation: none; }
+.avatar-animado.escuchando .onda { animation: onda 1.3s ease-out infinite; }
+@keyframes onda { from { opacity: 0.7; transform: scale(0.95); } to { opacity: 0; transform: scale(1.25); } }
+
+/* El detalle propio de cada una */
+.avatar-lisa .extra { animation: brillo 3s infinite; }                                        /* destello en el vidrio */
+.avatar-holly .extra { transform-origin: center bottom; animation: manija 2.6s ease-in-out infinite; }  /* la manija sube y baja */
+.avatar-rocky .extra { transform-origin: left center; animation: visera 3.4s ease-in-out infinite; }    /* la visera se mueve */
+.avatar-lili .extra { animation: cursor 1s steps(1) infinite; }                              /* cursor que titila */
+.avatar-homer .extra { animation: tapa 1.8s ease-in-out infinite; }                           /* la tapa salta */
+.avatar-homer .vapor { animation: vapor 1.8s ease-in-out infinite; }
+.avatar-fleming .extra { animation: luz 2.2s ease-in-out infinite; }                          /* la luz late */
+.avatar-paris .extra { transform-origin: left top; animation: etiqueta 2.4s ease-in-out infinite; }    /* la etiqueta se hamaca */
+
+@keyframes brillo { 0%, 60%, 100% { opacity: 0.2; } 75% { opacity: 1; } }
+@keyframes manija { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes visera { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-6deg) translateY(-2px); } }
+@keyframes cursor { 0% { opacity: 1; } 50% { opacity: 0; } }
+@keyframes tapa { 0%, 60%, 100% { transform: translateY(0) rotate(0); } 70% { transform: translateY(-6px) rotate(-4deg); } 80% { transform: translateY(0) rotate(0); } 88% { transform: translateY(-3px) rotate(3deg); } }
+@keyframes vapor { 0% { opacity: 0; transform: translateY(6px); } 50% { opacity: 0.9; } 100% { opacity: 0; transform: translateY(-6px); } }
+@keyframes luz { 0%, 100% { opacity: 0.2; transform: scale(0.95); } 50% { opacity: 0.55; transform: scale(1.05); } }
+@keyframes etiqueta { 0%, 100% { transform: rotate(-8deg); } 50% { transform: rotate(10deg); } }
+
+/* Si el celu tiene pedido "reducir movimiento", no se mueve nada */
+@media (prefers-reduced-motion: reduce) {
+  .avatar-animado * { animation: none !important; transition: none !important; }
+}
