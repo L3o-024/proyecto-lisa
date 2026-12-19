@@ -1,0 +1,127 @@
+package io.github.l3o024.lisa
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+class AlmacenEnMemoria : Almacen {
+    val datos = mutableMapOf<String, String>()
+    override fun leer(clave: String) = datos[clave]
+    override fun guardar(clave: String, valor: String?) { if (valor == null) datos.remove(clave) else datos[clave] = valor }
+}
+
+class PruebasModelos {
+    private val respuestaGoogle = """{"models":[
+        {"name":"models/gemini-3.5-pro","supportedGenerationMethods":["generateContent"]},
+        {"name":"models/gemini-3.5-flash","supportedGenerationMethods":["generateContent"]},
+        {"name":"models/gemini-3.0-flash","supportedGenerationMethods":["generateContent"]},
+        {"name":"models/gemini-3.5-flash-lite","supportedGenerationMethods":["generateContent"]},
+        {"name":"models/gemini-3.6-flash-preview","supportedGenerationMethods":["generateContent"]},
+        {"name":"models/gemini-3.5-flash-tts","supportedGenerationMethods":["generateContent"]},
+        {"name":"models/gemini-3.5-flash-001","supportedGenerationMethods":["generateContent"]},
+        {"name":"models/text-embedding-004","supportedGenerationMethods":["embedContent"]}
+    ]}"""
+
+    @Test fun ordenaComoLaWeb() {
+        val lista = Modelos.filtrarYOrdenar(respuestaGoogle, emptyList())
+        assertEquals(listOf("gemini-3.5-flash", "gemini-3.0-flash", "gemini-3.5-flash-lite",
+            "gemini-3.6-flash-preview", "gemini-3.5-pro"), lista)
+    }
+
+    @Test fun sacaLosInexistentes() {
+        val lista = Modelos.filtrarYOrdenar(respuestaGoogle, listOf("gemini-3.5-flash"))
+        assertEquals("gemini-3.0-flash", lista.first())
+    }
+
+    @Test fun siSeAgotaPasaAlSiguienteYDespuesVuelve() {
+        var ahora = 1_000_000L
+        val m = Modelos(AlmacenEnMemoria()) { ahora }
+        val lista = listOf("a", "b", "c")
+        m.elegido = "a"
+        assertEquals("a", m.enUso(lista))
+        m.marcarAgotado("a", esDiario = false, minutos = 1)
+        assertEquals("b", m.enUso(lista))
+        ahora += 61_000
+        assertEquals("a", m.enUso(lista))
+    }
+
+    @Test fun todosAgotadosDaNull() {
+        val m = Modelos(AlmacenEnMemoria()) { 0L }
+        listOf("a", "b").forEach { m.marcarAgotado(it, esDiario = true) }
+        assertNull(m.enUso(listOf("a", "b")))
+    }
+
+    @Test fun elLimiteDiarioVuelveALaMedianocheDeCalifornia() {
+        val zona = ZoneId.of("America/Los_Angeles")
+        val ahora = ZonedDateTime.of(2026, 12, 19, 15, 30, 0, 0, zona).toInstant().toEpochMilli()
+        val vuelve = Modelos(AlmacenEnMemoria()) { ahora }.proximaMedianocheCalifornia()
+        assertEquals(ZonedDateTime.of(2026, 12, 20, 0, 0, 0, 0, zona).toInstant().toEpochMilli(), vuelve)
+    }
+}
+
+class PruebasDerivacion {
+    @Test fun encuentraLaMarca() {
+        val m = MARCA_DERIVAR.find("Esto es para Rocky, te paso con él. [DERIVAR: Rocky ]")
+        assertEquals("Rocky", m!!.groupValues[1])
+        assertEquals(Equipo.buscar("rocky"), Equipo.buscar(m.groupValues[1]))
+    }
+
+    @Test fun laMarcaNoSeMuestra() {
+        assertEquals("Te paso con Fleming.", "Te paso con Fleming. [derivar:Fleming]".replace(MARCA_DERIVAR, "").trim())
+    }
+
+    @Test fun nombreDesconocidoDaNull() = assertNull(Equipo.buscar("Bart"))
+
+    @Test fun deTurnoCambiaCadaMediaHora() {
+        val media = 30 * 60 * 1000L
+        assertEquals(Equipo.todas[0], Equipo.deTurno(0))
+        assertEquals(Equipo.todas[1], Equipo.deTurno(media))
+        assertEquals(Equipo.todas[0], Equipo.deTurno(media * Equipo.todas.size))
+    }
+}
+
+class PruebasInstrucciones {
+    private val carpeta = File("../../personalidades")
+
+    @Test fun cadaPersonalidadTieneSuArchivo() {
+        for (p in Equipo.todas) assertTrue("Falta ${p.archivo}", File(carpeta, "${p.clave}.md").exists())
+        assertTrue(File(carpeta, "_comun.md").exists())
+    }
+
+    @Test fun reemplazaEquipoFechaYSobreMi() {
+        val p = Equipo.buscar("rocky")!!
+        val texto = Gemini.armarInstrucciones("Hoy es {{FECHA}}.\n{{EQUIPO}}", "Sos Rocky.", p, "Tengo una YBR 125", "sábado 19")
+        assertTrue(texto.contains("Hoy es sábado 19."))
+        assertTrue(texto.contains("- **Rocky**: mecánica") && texto.contains("← sos vos"))
+        assertTrue(texto.contains("Tengo una YBR 125"))
+        assertFalse(texto.contains("{{"))
+    }
+}
+
+class PruebasTexto {
+    @Test fun fechas() {
+        assertEquals("11/03/2025", Herramientas.formatearFecha("Tue, 11 Mar 2025 17:00:00 GMT"))
+        assertEquals("11/03/2025", Herramientas.formatearFecha("2025-03-11T10:00:00Z"))
+        assertEquals("sin fecha", Herramientas.formatearFecha(""))
+        assertEquals("sin fecha", Herramientas.formatearFecha("cualquier cosa"))
+    }
+
+    @Test fun markdownConTablaListaYCodigo() {
+        val b = partirMarkdown("# Título\nHola **vos**\n- uno\n2. dos\n| a | b |\n|---|---|\n| 1 | 2 |\n```\nls -la\n```")
+        assertEquals(Bloque.Parrafo("Título", titulo = true), b[0])
+        assertEquals(Bloque.Item("•", "uno"), b[2])
+        assertEquals(Bloque.Item("2.", "dos"), b[3])
+        assertEquals(Bloque.Tabla(listOf(listOf("a", "b"), listOf("1", "2"))), b[4])
+        assertEquals(Bloque.Codigo("ls -la"), b[5])
+    }
+
+    @Test fun enVozAltaNoSeLeenLinksNiTablas() {
+        val dicho = paraLeer("**Ojo**: mirá [esto](https://x.com/a)\n| a | b |\nlisto")
+        assertEquals("Ojo: mirá esto\nlisto", dicho)
+    }
+}

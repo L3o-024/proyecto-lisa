@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lisa</string>
+    <string name="widget_descripcion">La personalidad de turno. Cambia cada 30 minutos.</string>
+    <string name="widget_esfera">Esfera de la personalidad de turno</string>
+    <string name="widget_de_turno">de turno</string>
+</resources>
