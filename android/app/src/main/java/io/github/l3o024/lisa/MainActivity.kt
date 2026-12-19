@@ -234,6 +234,9 @@ fun Configuracion(c: Charla) {
             Switch(leer, { leer = it })
             Text("  Leer las respuestas en voz alta")
         }
+        var estadoVoz by remember { mutableStateOf("") }
+        OutlinedButton(onClick = { estadoVoz = c.probarVoz() }) { Text("Probar voz") }
+        if (estadoVoz.isNotEmpty()) Text(estadoVoz, fontSize = 13.sp, color = GRIS)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
                 if (clave.isBlank() || claveTavily.isBlank()) { mensaje = "Faltan claves: hacen falta las dos."; return@Button }

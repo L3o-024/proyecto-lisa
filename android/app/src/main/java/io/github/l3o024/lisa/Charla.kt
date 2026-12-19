@@ -63,8 +63,17 @@ class Charla(app: Application) : AndroidViewModel(app) {
     /** Historial en el formato de Gemini */
     private var historial = mutableListOf<Contenido>()
     private var relojHablando: Job? = null
+    private var avisoVozMostrado = false
+
+    /** Botón "Probar voz" de ⚙️: lee una frase y muestra el estado de la voz. */
+    fun probarVoz(): String {
+        val ok = voz.decir("Hola, soy ${personalidad.nombre}. Así sueno.", personalidad)
+        if (ok) esfera = EstadoEsfera.HABLANDO
+        return voz.estado + if (ok) " Si no escuchás nada, subí el volumen multimedia." else ""
+    }
 
     init {
+        voz.alFallar = { motivo -> burbujas.add(Burbuja(Tipo.AVISO, motivo)) }
         // Versión nueva de la app: se olvidan los modelos apartados
         if (ajustes.leer("versionVista") != BuildConfig.VERSION_NAME) {
             modelos.olvidarAgotados()
@@ -180,7 +189,11 @@ class Charla(app: Application) : AndroidViewModel(app) {
         // Una derivación ("te paso con Rocky") no se lee: enseguida habla la otra
         if (MARCA_DERIVAR.containsMatchIn(texto)) { esfera = EstadoEsfera.QUIETA; return }
         esfera = EstadoEsfera.HABLANDO
-        if (ajustes.leerEnVozAlta && voz.decir(texto, p)) return
+        if (ajustes.leerEnVozAlta) {
+            if (voz.decir(texto, p)) return
+            // Avisa una sola vez por qué no habla
+            if (!avisoVozMostrado) { avisoVozMostrado = true; aviso("No puedo leer en voz alta. ${voz.estado}") }
+        }
         relojHablando = viewModelScope.launch {
             delay(minOf(6000L, 1500L + texto.length * 15L))
             if (esfera == EstadoEsfera.HABLANDO) esfera = EstadoEsfera.QUIETA

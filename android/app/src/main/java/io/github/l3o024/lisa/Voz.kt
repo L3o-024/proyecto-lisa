@@ -20,38 +20,71 @@ import kotlin.coroutines.resume
  * alCambiarHablando(true/false): avisa cuando empieza y termina de leer.
  */
 class Voz(private val contexto: Context, private val alCambiarHablando: (Boolean) -> Unit) {
+    private companion object { const val MOTOR_GOOGLE = "com.google.android.tts" }
+
     private val espanol = Locale.forLanguageTag("es-AR")
     private var tts: TextToSpeech? = null
     private var ttsListo = false
     private var reconocedor: SpeechRecognizer? = null
 
-    init {
-        tts = TextToSpeech(contexto) { estado ->
-            if (estado == TextToSpeech.SUCCESS) {
-                val t = tts ?: return@TextToSpeech
-                val r = t.setLanguage(espanol)
-                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    t.setLanguage(Locale.forLanguageTag("es"))
-                }
-                t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(id: String?) = alCambiarHablando(true)
-                    override fun onDone(id: String?) = alCambiarHablando(false)
-                    @Deprecated("API vieja") override fun onError(id: String?) = alCambiarHablando(false)
-                    override fun onStop(id: String?, interrupted: Boolean) = alCambiarHablando(false)
-                })
-                ttsListo = true
+    /** Cómo está la voz, para mostrarlo en ⚙️ ("Probar voz") y en los avisos. */
+    var estado: String = "Preparando la voz..."
+        private set
+
+    /** Se llama si la voz falla al leer, con el motivo. */
+    var alFallar: (String) -> Unit = {}
+
+    init { arrancar(null) }
+
+    /** motor = null usa el motor por defecto del celular (en Samsung suele ser el de Samsung). */
+    private fun arrancar(motor: String?) {
+        ttsListo = false
+        tts = TextToSpeech(contexto, { resultado ->
+            val t = tts ?: return@TextToSpeech
+            if (resultado != TextToSpeech.SUCCESS) {
+                if (motor == null && hayMotorGoogle()) { t.shutdown(); arrancar(MOTOR_GOOGLE); return@TextToSpeech }
+                estado = "No pude iniciar la voz del celular."
+                return@TextToSpeech
             }
-        }
+            var idioma = t.setLanguage(espanol)
+            if (idioma < TextToSpeech.LANG_AVAILABLE) idioma = t.setLanguage(Locale.forLanguageTag("es"))
+            if (idioma < TextToSpeech.LANG_AVAILABLE) {
+                // Este motor no tiene español: se prueba con el de Google
+                if (motor == null && hayMotorGoogle()) { t.shutdown(); arrancar(MOTOR_GOOGLE); return@TextToSpeech }
+                estado = "La voz del celular (${t.defaultEngine}) no tiene español instalado. " +
+                    "Instalalo en Ajustes → Administración general → Salida de texto a voz."
+                return@TextToSpeech
+            }
+            t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String?) = alCambiarHablando(true)
+                override fun onDone(id: String?) = alCambiarHablando(false)
+                @Deprecated("API vieja") override fun onError(id: String?) {
+                    alCambiarHablando(false); alFallar("La voz falló al leer.")
+                }
+                override fun onError(id: String?, codigo: Int) {
+                    alCambiarHablando(false); alFallar("La voz falló al leer (código $codigo).")
+                }
+                override fun onStop(id: String?, interrupted: Boolean) = alCambiarHablando(false)
+            })
+            ttsListo = true
+            estado = "Voz lista: ${motor ?: t.defaultEngine}, ${t.voice?.locale ?: espanol}."
+        }, motor)
     }
 
+    private fun hayMotorGoogle() = try {
+        contexto.packageManager.getPackageInfo(MOTOR_GOOGLE, 0); true
+    } catch (e: Exception) { false }
+
     // ---------- Hablar ----------
-    /** Lee el texto con el tono y la velocidad de la personalidad. false = la voz no está lista. */
+    /** Lee el texto con el tono y la velocidad de la personalidad. false = no se pudo (ver estado). */
     fun decir(texto: String, p: Personalidad): Boolean {
         val t = tts ?: return false
         if (!ttsListo) return false
         t.setPitch(p.tono)
         t.setSpeechRate(p.velocidad)
-        t.speak(paraLeer(texto), TextToSpeech.QUEUE_FLUSH, null, "lisa-" + System.currentTimeMillis())
+        val parametros = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1f) }
+        val r = t.speak(paraLeer(texto), TextToSpeech.QUEUE_FLUSH, parametros, "lisa-" + System.currentTimeMillis())
+        if (r != TextToSpeech.SUCCESS) { estado = "La voz no aceptó el texto (error $r)."; return false }
         return true
     }
 
