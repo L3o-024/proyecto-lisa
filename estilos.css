@@ -35,14 +35,14 @@ body {
   color: white;
 }
 
-/* Avatar animado (el dibujo y sus movimientos están en avatares.js y avatares.css) */
+/* Esfera animada (el dibujo y sus movimientos están en esfera.js y esfera.css).
+   Fondo oscuro para que la luz se vea sobre el color del encabezado. */
 #avatar {
   width: 52px;
   height: 52px;
   flex: none;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.85);
-  padding: 5px;
+  background: #07070b;
 }
 
 #titulo { flex: 1; min-width: 0; display: flex; flex-direction: column; }
