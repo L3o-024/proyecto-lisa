@@ -104,6 +104,11 @@ class Charla(private val app: Application) : AndroidViewModel(app) {
             modelos.olvidarAgotados()
             ajustes.guardar("versionVista", BuildConfig.VERSION_NAME)
         }
+        // Una sola vez: ahora Flash-Lite va primero, así que se olvida el modelo elegido antes
+        if (ajustes.leer("ordenLite") == null) {
+            modelos.elegido = null
+            ajustes.guardar("ordenLite", "1")
+        }
         if (!recuperar()) nuevaCharla()
         prepararSelector()
     }
@@ -289,10 +294,11 @@ class Charla(private val app: Application) : AndroidViewModel(app) {
                 val texto = StringBuilder("| Modelo | Resultado | Tiempo |\n|---|---|---|\n")
                 for ((m, r) in resultados) texto.append("| $m | ${r.second} | ${r.third / 100 / 10.0} s |\n")
                 val andan = resultados.filter { it.second.first }.sortedBy { it.second.third }
-                val elegido = andan.firstOrNull { !Regex("(lite|pro)").containsMatchIn(it.first) } ?: andan.firstOrNull()
+                // Se prefiere un Flash-Lite (más cupo gratis); si ninguno anda, el más rápido
+                val elegido = andan.firstOrNull { "lite" in it.first && "pro" !in it.first } ?: andan.firstOrNull()
                 if (elegido != null) {
                     modelos.elegido = elegido.first
-                    texto.append("\nElegí **${elegido.first}**: fue el más rápido. Lo podés cambiar arriba.")
+                    texto.append("\nElegí **${elegido.first}**. Lo podés cambiar arriba.")
                 } else texto.append("\nNo respondió ninguno. Probá de nuevo en unos minutos.")
                 resultadoPrueba = texto.toString()
                 listaModelos = modelos.lista(ajustes.claveGemini, forzar = true)

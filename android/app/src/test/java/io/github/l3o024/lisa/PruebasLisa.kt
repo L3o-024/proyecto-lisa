@@ -29,13 +29,13 @@ class PruebasModelos {
 
     @Test fun ordenaComoLaWeb() {
         val lista = Modelos.filtrarYOrdenar(respuestaGoogle, emptyList())
-        assertEquals(listOf("gemini-3.5-flash", "gemini-3.0-flash", "gemini-3.5-flash-lite",
+        assertEquals(listOf("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.0-flash",
             "gemini-3.6-flash-preview", "gemini-3.5-pro"), lista)
     }
 
     @Test fun sacaLosInexistentes() {
-        val lista = Modelos.filtrarYOrdenar(respuestaGoogle, listOf("gemini-3.5-flash"))
-        assertEquals("gemini-3.0-flash", lista.first())
+        val lista = Modelos.filtrarYOrdenar(respuestaGoogle, listOf("gemini-3.5-flash-lite"))
+        assertEquals("gemini-3.5-flash", lista.first())
     }
 
     @Test fun siSeAgotaPasaAlSiguienteYDespuesVuelve() {

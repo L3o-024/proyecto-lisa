@@ -8,7 +8,8 @@ import java.time.ZonedDateTime
 
 /**
  * Modelos de Gemini: lista, elección y cambio automático (igual que modelos.js).
- *  - Se arma la lista de modelos de la clave (Flash estable -> Flash-Lite -> de prueba -> Pro).
+ *  - Se arma la lista de modelos de la clave (Flash-Lite estable -> Flash -> de prueba -> Pro).
+ *    Flash-Lite va primero porque el plan gratis le da muchas más consultas por día que a Flash.
  *  - Se usa el elegido; si se agota, el siguiente. Cuando se renueva el límite, vuelve al elegido.
  */
 class Modelos(private val almacen: Almacen, private val ahora: () -> Long = System::currentTimeMillis) {
@@ -21,13 +22,13 @@ class Modelos(private val almacen: Almacen, private val ahora: () -> Long = Syst
     companion object {
         const val URL = "https://generativelanguage.googleapis.com/v1beta/models"
 
-        /** 0 Flash estable, 1 Flash-Lite estable, 2 Flash prueba, 3 Lite prueba, 4 Pro, 5 Pro prueba */
+        /** 0 Flash-Lite estable, 1 Flash estable, 2 Lite prueba, 3 Flash prueba, 4 Pro, 5 Pro prueba */
         fun grupo(nombre: String): Int {
             val prueba = Regex("(preview|exp)").containsMatchIn(nombre)
             return when {
                 "-pro" in nombre -> if (prueba) 5 else 4
-                "-lite" in nombre -> if (prueba) 3 else 1
-                else -> if (prueba) 2 else 0
+                "-lite" in nombre -> if (prueba) 2 else 0
+                else -> if (prueba) 3 else 1
             }
         }
 
