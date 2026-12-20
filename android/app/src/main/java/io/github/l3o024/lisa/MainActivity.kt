@@ -43,10 +43,10 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 
-private val FONDO = Color(0xFF141420)
+internal val FONDO = Color(0xFF141420)
 private val TARJETA = Color(0xFF22222F)
-private val TEXTO = Color(0xFFEDEDF5)
-private val GRIS = Color(0xFF9A9AB0)
+internal val TEXTO = Color(0xFFEDEDF5)
+internal val GRIS = Color(0xFF9A9AB0)
 
 class MainActivity : ComponentActivity() {
     private val charla: Charla by viewModels()
@@ -365,6 +365,10 @@ fun Configuracion(c: Charla) {
         if (mensaje.isNotEmpty()) Text(mensaje, color = Color(0xFFFFB4AB))
 
         OutlinedButton(onClick = { c.nuevaCharla(); c.mostrarConfig = false }) { Text("Nueva charla") }
+        val contexto = LocalContext.current
+        OutlinedButton(onClick = { contexto.startActivity(android.content.Intent(contexto, ConfigWidget::class.java)) }) {
+            Text("Estilo del widget")
+        }
         Text("Versión de la app: ${BuildConfig.VERSION_NAME}", fontSize = 12.sp, color = GRIS)
 
         HorizontalDivider()

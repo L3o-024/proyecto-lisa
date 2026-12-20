@@ -1,13 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Se actualiza cada 30 minutos: cambia la personalidad de turno -->
+<!-- Se actualiza cada 30 minutos: cambia la personalidad de turno.
+     Arranca en 1x1 (lo más chico posible); si lo agrandás, muestra también la especialidad.
+     Para cambiar el estilo: mantener apretado el widget -> lápiz/ajustes. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:minWidth="110dp"
-    android:minHeight="110dp"
-    android:targetCellWidth="2"
-    android:targetCellHeight="2"
+    android:minWidth="40dp"
+    android:minHeight="40dp"
+    android:minResizeWidth="40dp"
+    android:minResizeHeight="40dp"
+    android:targetCellWidth="1"
+    android:targetCellHeight="1"
     android:updatePeriodMillis="1800000"
-    android:initialLayout="@layout/widget_lisa"
-    android:previewLayout="@layout/widget_lisa"
+    android:initialLayout="@layout/widget_lisa_chico"
+    android:previewLayout="@layout/widget_lisa_chico"
+    android:configure="io.github.l3o024.lisa.ConfigWidget"
+    android:widgetFeatures="reconfigurable"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"
     android:description="@string/widget_descripcion" />
