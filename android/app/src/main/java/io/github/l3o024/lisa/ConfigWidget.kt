@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -135,13 +136,14 @@ private fun Color.luminancia() = 0.299f * red + 0.587f * green + 0.114f * blue
 /** Imita el widget de la pantalla de inicio con el estilo elegido. */
 @Composable
 fun VistaPreviaWidget(e: EstiloWidget, p: Personalidad, chico: Boolean, modifier: Modifier) {
-    val forma = RoundedCornerShape(20.dp)
+    // Las mismas esquinas que el sistema usa para los widgets, así se ve igual que en la pantalla de inicio
+    val forma = RoundedCornerShape(dimensionResource(android.R.dimen.system_app_widget_background_radius))
     val esfera = remember(p) { WidgetLisa.dibujarEsfera(p.color.toInt(), 256).asImageBitmap() }
     val texto = Color(e.colorTexto)
     val pastilla = Color(e.real(e.colorPastilla, p))
     Box(modifier.clip(forma).background(Color(e.fondoConOpacidad))
         .then(if (e.borde > 0) Modifier.border(BorderStroke(e.borde.dp, Color(e.real(e.colorBorde, p))), forma) else Modifier)
-        .padding(if (chico) 5.dp else 8.dp)) {
+        .padding((if (chico) 5 else 8).dp + e.borde.dp)) {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Image(esfera, null, Modifier.weight(1f).fillMaxWidth())
             Palabra(p.nombre, texto, pastilla, e.pastillas, if (chico) 13.sp else 15.sp, true, false)
