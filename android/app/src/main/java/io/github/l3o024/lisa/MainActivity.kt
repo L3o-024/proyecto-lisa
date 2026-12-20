@@ -8,6 +8,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import android.content.ActivityNotFoundException
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -26,12 +30,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 
@@ -76,6 +84,9 @@ fun PantallaLisa(c: Charla) {
         if (c.mostrarConfig) {
             BackHandler { c.mostrarConfig = false }
             Configuracion(c)
+        } else if (c.mostrarCharlas) {
+            BackHandler { c.mostrarCharlas = false }
+            ListaCharlas(c)
         } else {
             ListaChat(c, Modifier.weight(1f))
             BarraEscribir(c, color)
@@ -94,6 +105,9 @@ fun Encabezado(c: Charla, color: Color) {
         }
         if (c.personalidad != Equipo.lisa) {
             TextButton(onClick = { c.volverConLisa() }) { Text("↩ Lisa", color = TEXTO) }
+        }
+        IconButton(onClick = { if (c.mostrarCharlas) c.mostrarCharlas = false else c.abrirListaCharlas() }) {
+            Text("💬", fontSize = 22.sp)
         }
         IconButton(onClick = { c.mostrarConfig = !c.mostrarConfig }) { Text("⚙️", fontSize = 22.sp) }
     }
@@ -137,8 +151,10 @@ fun VistaBurbuja(c: Charla, indice: Int, b: Burbuja) {
     val colorP = p?.let { Color(it.color) } ?: Color(0xFF8A4FFF)
     when (b.tipo) {
         Tipo.USUARIO -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Box(Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF3A3A55)).padding(10.dp)) {
-                TextoMarkdown(b.texto, Color(0xFFB9A2FF))
+            Column(Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF3A3A55)).padding(10.dp),
+                horizontalAlignment = Alignment.End) {
+                b.foto?.let { Miniatura(it, Modifier.size(180.dp)) }
+                if (b.texto.isNotBlank()) TextoMarkdown(b.texto, Color(0xFFB9A2FF))
             }
         }
         Tipo.IA -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(TARJETA)) {
@@ -153,6 +169,16 @@ fun VistaBurbuja(c: Charla, indice: Int, b: Burbuja) {
         Tipo.AVISO -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(b.texto, fontSize = 13.sp, color = GRIS)
             if (b.reintentar) OutlinedButton(onClick = { c.reintentar(indice) }) { Text("Reintentar") }
+        }
+        // Memoria automática: la personalidad propone guardar un dato y el usuario decide
+        Tipo.RECORDAR -> Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(colorP.copy(alpha = 0.15f)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text("💾 ¿Lo guardo en Sobre mí?", fontSize = 13.sp, color = GRIS)
+            Text(b.texto, color = TEXTO)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { c.responderRecordar(indice, true) }) { Text("Guardar", color = claroLink(colorP)) }
+                TextButton(onClick = { c.responderRecordar(indice, false) }) { Text("No", color = GRIS) }
+            }
         }
         Tipo.ERROR -> Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0x55B00020)).padding(10.dp)) {
             TextoMarkdown(b.texto, Color.White)
@@ -184,17 +210,68 @@ fun Pensando(c: Charla) {
     Text("${c.pensando} ⏱ $seg s", color = GRIS, fontSize = 14.sp, modifier = Modifier.padding(6.dp))
 }
 
+/** Foto chiquita (en la burbuja o arriba de la barra). */
+@Composable
+fun Miniatura(ruta: String, modifier: Modifier) {
+    val imagen = remember(ruta) { Fotos.miniatura(ruta)?.asImageBitmap() }
+    if (imagen == null) Text("📷 (foto borrada)", color = GRIS, fontSize = 13.sp)
+    else Image(imagen, "Foto que mandaste", modifier.clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop)
+}
+
+/** Botón 📷: abre un menú para sacar una foto o elegir una de la galería. */
+@Composable
+fun BotonFoto(c: Charla, habilitado: Boolean) {
+    val contexto = LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    // Galería: el selector de fotos de Android, no necesita permisos
+    val galeria = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) c.ponerFoto(uri)
+    }
+    // Cámara: la app de cámara del celu guarda la foto en un archivo nuestro
+    val uriCamara = remember {
+        lazy { FileProvider.getUriForFile(contexto, contexto.packageName + ".fotos", Fotos.archivoCamara(contexto)) }
+    }
+    val camara = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        if (ok) c.ponerFoto(uriCamara.value)
+    }
+    Box {
+        IconButton(onClick = { menu = true }, enabled = habilitado, modifier = Modifier.size(52.dp)) {
+            Text("📷", fontSize = 22.sp)
+        }
+        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("Sacar una foto") }, onClick = {
+                menu = false
+                try { camara.launch(uriCamara.value) } catch (_: ActivityNotFoundException) { }
+            })
+            DropdownMenuItem(text = { Text("Elegir de la galería") }, onClick = {
+                menu = false
+                galeria.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            })
+        }
+    }
+}
+
 @Composable
 fun BarraEscribir(c: Charla, color: Color) {
     var texto by rememberSaveable { mutableStateOf("") }
     val ocupado = c.pensando != null
+    val foto = c.fotoPendiente
+    if (foto != null || c.preparandoFoto) {
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (foto != null) {
+                Miniatura(foto, Modifier.size(64.dp))
+                TextButton(onClick = { c.sacarFoto() }) { Text("✕ Sacar foto", color = GRIS) }
+            } else Text("Preparando la foto...", color = GRIS, fontSize = 13.sp)
+        }
+    }
     Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
+        BotonFoto(c, !ocupado)
         OutlinedTextField(texto, { texto = it }, Modifier.weight(1f), maxLines = 5,
             placeholder = { Text("Escribile a ${c.personalidad.nombre}...") },
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             shape = RoundedCornerShape(20.dp))
         Spacer(Modifier.width(6.dp))
-        if (texto.isBlank()) {
+        if (texto.isBlank() && foto == null) {
             val escuchando = c.esfera == EstadoEsfera.ESCUCHANDO
             FilledIconButton(onClick = { if (escuchando) c.dejarDeEscuchar() else c.escuchar() },
                 enabled = !ocupado, modifier = Modifier.size(52.dp), shape = CircleShape,
@@ -207,6 +284,41 @@ fun BarraEscribir(c: Charla, color: Color) {
                 Text("Enviar")
             }
         }
+    }
+}
+
+/** Pantalla con las charlas guardadas: tocar una la abre, 🗑 la borra. */
+@Composable
+fun ListaCharlas(c: Charla) {
+    val formato = remember { java.text.SimpleDateFormat("d/M HH:mm", java.util.Locale.forLanguageTag("es-AR")) }
+    var aBorrar by remember { mutableStateOf<ResumenCharla?>(null) }
+    Column(Modifier.fillMaxSize().padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Charlas", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Button(onClick = { c.nuevaCharla() }, enabled = c.pensando == null) { Text("+ Nueva") }
+        }
+        if (c.listaCharlas.isEmpty()) Text("Todavía no hay charlas guardadas.", color = GRIS, modifier = Modifier.padding(top = 12.dp))
+        LazyColumn(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(c.listaCharlas.size) { i ->
+                val r = c.listaCharlas[i]
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(TARJETA)
+                    .clickable { c.abrirCharla(r.id) }.padding(start = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                        Text(r.titulo, color = TEXTO, maxLines = 1)
+                        Text(formato.format(java.util.Date(r.actualizada)), fontSize = 12.sp, color = GRIS)
+                    }
+                    IconButton(onClick = { aBorrar = r }) { Text("🗑", fontSize = 18.sp) }
+                }
+            }
+        }
+    }
+    aBorrar?.let { r ->
+        AlertDialog(onDismissRequest = { aBorrar = null },
+            title = { Text("¿Borrar esta charla?") },
+            text = { Text(r.titulo) },
+            confirmButton = { TextButton(onClick = { c.borrarCharla(r.id); aBorrar = null }) { Text("Borrar") } },
+            dismissButton = { TextButton(onClick = { aBorrar = null }) { Text("Cancelar") } })
     }
 }
 
@@ -252,7 +364,7 @@ fun Configuracion(c: Charla) {
         }
         if (mensaje.isNotEmpty()) Text(mensaje, color = Color(0xFFFFB4AB))
 
-        OutlinedButton(onClick = { c.nuevaCharla(); c.mostrarConfig = false }) { Text("Nueva charla (borra el chat)") }
+        OutlinedButton(onClick = { c.nuevaCharla(); c.mostrarConfig = false }) { Text("Nueva charla") }
         Text("Versión de la app: ${BuildConfig.VERSION_NAME}", fontSize = 12.sp, color = GRIS)
 
         HorizontalDivider()

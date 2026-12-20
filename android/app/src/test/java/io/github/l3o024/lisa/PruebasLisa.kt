@@ -29,13 +29,13 @@ class PruebasModelos {
 
     @Test fun ordenaComoLaWeb() {
         val lista = Modelos.filtrarYOrdenar(respuestaGoogle, emptyList())
-        assertEquals(listOf("gemini-3.5-flash", "gemini-3.0-flash", "gemini-3.5-flash-lite",
+        assertEquals(listOf("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.0-flash",
             "gemini-3.6-flash-preview", "gemini-3.5-pro"), lista)
     }
 
     @Test fun sacaLosInexistentes() {
-        val lista = Modelos.filtrarYOrdenar(respuestaGoogle, listOf("gemini-3.5-flash"))
-        assertEquals("gemini-3.0-flash", lista.first())
+        val lista = Modelos.filtrarYOrdenar(respuestaGoogle, listOf("gemini-3.5-flash-lite"))
+        assertEquals("gemini-3.5-flash", lista.first())
     }
 
     @Test fun siSeAgotaPasaAlSiguienteYDespuesVuelve() {
@@ -123,5 +123,114 @@ class PruebasTexto {
     @Test fun enVozAltaNoSeLeenLinksNiTablas() {
         val dicho = paraLeer("**Ojo**: mirá [esto](https://x.com/a)\n| a | b |\nlisto")
         assertEquals("Ojo: mirá esto\nlisto", dicho)
+    }
+}
+
+class PruebasFotos {
+    @Test fun elMensajeLlevaTextoYFoto() {
+        val m = mensajeUsuario("¿Qué cocino?", listOf("/fotos/heladera.jpg"))
+        assertEquals("¿Qué cocino?", textoDe(m))
+        assertEquals(listOf("/fotos/heladera.jpg"), fotosDe(m))
+    }
+
+    @Test fun alMandarLaFotoVaEnBase64() {
+        val m = mensajeUsuario("¿Qué cocino?", listOf("/fotos/heladera.jpg"))
+        val enviado = paraGemini(m, { ruta -> if (ruta == "/fotos/heladera.jpg") "QUJD" else null })
+        val foto = enviado.getJSONArray("parts").getJSONObject(1).getJSONObject("inlineData")
+        assertEquals("image/jpeg", foto.getString("mimeType"))
+        assertEquals("QUJD", foto.getString("data"))
+        // El original no cambia: en la charla guardada sigue la ruta, no la imagen
+        assertEquals(listOf("/fotos/heladera.jpg"), fotosDe(m))
+    }
+
+    @Test fun siLaFotoSeBorroQuedaUnAviso() {
+        val enviado = paraGemini(mensajeUsuario("hola", listOf("/no/existe.jpg")), { null })
+        assertTrue(enviado.getJSONArray("parts").getJSONObject(1).getString("text").contains("se borró"))
+    }
+}
+
+class PruebasCharlaLiviana {
+    private fun charla(n: Int) = (1..n).map { if (it % 2 == 1) mensajeUsuario("pregunta $it") else mensajeModelo("respuesta $it") }
+
+    @Test fun mandaSoloLosUltimos() {
+        val enviado = recortar(charla(30))
+        assertEquals(12, enviado.size)
+        assertEquals("pregunta 19", textoDe(enviado.first()))
+        assertEquals("respuesta 30", textoDe(enviado.last()))
+    }
+
+    @Test fun siempreEmpiezaPorElUsuario() {
+        val enviado = recortar(charla(31), maximo = 12)
+        assertEquals("user", enviado.first().optString("role"))
+        assertEquals("pregunta 31", textoDe(enviado.last()))
+    }
+
+    @Test fun lasFotosViejasNoViajan() {
+        val h = listOf(
+            mensajeUsuario("a", listOf("/f/1.jpg")), mensajeModelo("ok"),
+            mensajeUsuario("b", listOf("/f/2.jpg")), mensajeModelo("ok"),
+            mensajeUsuario("c", listOf("/f/3.jpg")))
+        val enviado = recortar(h)
+        assertEquals(emptyList<String>(), fotosDe(enviado[0]))
+        assertEquals(listOf("/f/2.jpg"), fotosDe(enviado[2]))
+        assertEquals(listOf("/f/3.jpg"), fotosDe(enviado[4]))
+        // El historial guardado no se toca
+        assertEquals(listOf("/f/1.jpg"), fotosDe(h[0]))
+    }
+
+    @Test fun charlaCortaQuedaIgual() = assertEquals(3, recortar(charla(3)).size)
+}
+
+class PruebasMemoria {
+    @Test fun encuentraElDatoYLoSacaDelTexto() {
+        val r = "Dale, anotado.\n[RECORDAR: Se mudó a Funes.]"
+        assertEquals("Se mudó a Funes", datoParaRecordar(r, ""))
+        assertEquals("Dale, anotado.", sinMarcas(r))
+    }
+
+    @Test fun siYaEstaEnSobreMiNoPregunta() =
+        assertNull(datoParaRecordar("ok [RECORDAR: Tiene una YBR 125]", "- tiene una ybr 125 2012"))
+
+    @Test fun sinMarcaNoHayNada() = assertNull(datoParaRecordar("Hola", ""))
+
+    @Test fun lasInstruccionesPidenLaMarca() {
+        val texto = Gemini.armarInstrucciones("", "Sos Lisa.", Equipo.lisa, "", "hoy")
+        assertTrue(texto.contains("[RECORDAR:"))
+    }
+}
+
+class PruebasCharlas {
+    private fun carpeta() = kotlin.io.path.createTempDirectory("charlas").toFile()
+
+    @Test fun tituloDelPrimerMensaje() {
+        assertEquals("Mi moto no arranca", Charlas.titulo("Mi moto   no arranca", false))
+        assertEquals("📷 Foto", Charlas.titulo("", true))
+        assertEquals(40, Charlas.titulo("a".repeat(80), false).length)
+    }
+
+    @Test fun guardaYListaLaMasNuevaPrimero() {
+        val c = Charlas(carpeta())
+        c.guardar("c1", org.json.JSONObject().put("titulo", "vieja").put("actualizada", 1L))
+        c.guardar("c2", org.json.JSONObject().put("titulo", "nueva").put("actualizada", 2L))
+        assertEquals(listOf("nueva", "vieja"), c.lista().map { it.titulo })
+        c.borrar("c2")
+        assertEquals(listOf("vieja"), c.lista().map { it.titulo })
+    }
+
+    @Test fun guardaSoloLasUltimas50() {
+        val c = Charlas(carpeta())
+        for (i in 1..55) c.guardar("c$i", org.json.JSONObject().put("titulo", "$i").put("actualizada", i.toLong()))
+        val lista = c.lista()
+        assertEquals(50, lista.size)
+        assertEquals("55", lista.first().titulo)
+        assertEquals("6", lista.last().titulo)
+    }
+
+    @Test fun sabeQueFotosSeUsan() {
+        val c = Charlas(carpeta())
+        val h = org.json.JSONArray().put(mensajeUsuario("x", listOf("/f/a.jpg")))
+        val b = org.json.JSONArray().put(org.json.JSONObject().put("tipo", "USUARIO").put("foto", "/f/b.jpg"))
+        c.guardar("c1", org.json.JSONObject().put("historial", h).put("burbujas", b))
+        assertEquals(setOf("/f/a.jpg", "/f/b.jpg"), c.fotosEnUso())
     }
 }
