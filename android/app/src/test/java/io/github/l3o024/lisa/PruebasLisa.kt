@@ -125,3 +125,26 @@ class PruebasTexto {
         assertEquals("Ojo: mirá esto\nlisto", dicho)
     }
 }
+
+class PruebasFotos {
+    @Test fun elMensajeLlevaTextoYFoto() {
+        val m = mensajeUsuario("¿Qué cocino?", listOf("/fotos/heladera.jpg"))
+        assertEquals("¿Qué cocino?", textoDe(m))
+        assertEquals(listOf("/fotos/heladera.jpg"), fotosDe(m))
+    }
+
+    @Test fun alMandarLaFotoVaEnBase64() {
+        val m = mensajeUsuario("¿Qué cocino?", listOf("/fotos/heladera.jpg"))
+        val enviado = paraGemini(m, { ruta -> if (ruta == "/fotos/heladera.jpg") "QUJD" else null })
+        val foto = enviado.getJSONArray("parts").getJSONObject(1).getJSONObject("inlineData")
+        assertEquals("image/jpeg", foto.getString("mimeType"))
+        assertEquals("QUJD", foto.getString("data"))
+        // El original no cambia: en la charla guardada sigue la ruta, no la imagen
+        assertEquals(listOf("/fotos/heladera.jpg"), fotosDe(m))
+    }
+
+    @Test fun siLaFotoSeBorroQuedaUnAviso() {
+        val enviado = paraGemini(mensajeUsuario("hola", listOf("/no/existe.jpg")), { null })
+        assertTrue(enviado.getJSONArray("parts").getJSONObject(1).getString("text").contains("se borró"))
+    }
+}

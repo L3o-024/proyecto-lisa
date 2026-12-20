@@ -7,11 +7,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -25,13 +27,14 @@ data class Burbuja(
     val fuentes: List<Fuente> = emptyList(),
     val segundos: String? = null,
     val reintentar: Boolean = false,    // muestra el botón "Reintentar"
+    val foto: String? = null,           // ruta de la foto que mandó el usuario
 )
 
 /** La marca que pone una personalidad para derivar: [DERIVAR:Rocky] */
 val MARCA_DERIVAR = Regex("\\[DERIVAR:\\s*([^\\]\\s]+)\\s*]", RegexOption.IGNORE_CASE)
 
 /** Todo el chat: mensajes, personalidad activa, derivación y guardado (como app.js). */
-class Charla(app: Application) : AndroidViewModel(app) {
+class Charla(private val app: Application) : AndroidViewModel(app) {
     val ajustes = Ajustes(app)
     val modelos = Modelos(ajustes)
 
@@ -59,6 +62,9 @@ class Charla(app: Application) : AndroidViewModel(app) {
     var listaModelos by mutableStateOf<List<String>>(emptyList()); private set
     var modeloEnUso by mutableStateOf<String?>(null); private set
     var mostrarConfig by mutableStateOf(!ajustes.tieneClaves)
+    /** Foto elegida que todavía no se mandó (se ve chiquita arriba de la barra) */
+    var fotoPendiente by mutableStateOf<String?>(null); private set
+    var preparandoFoto by mutableStateOf(false); private set
 
     /** Historial en el formato de Gemini */
     private var historial = mutableListOf<Contenido>()
@@ -114,14 +120,31 @@ class Charla(app: Application) : AndroidViewModel(app) {
 
     private fun aviso(texto: String) { burbujas.add(Burbuja(Tipo.AVISO, texto)); guardar() }
 
+    // ---------- Fotos ----------
+    /** El usuario eligió o sacó una foto: se achica en segundo plano y queda esperando a que mande. */
+    fun ponerFoto(uri: android.net.Uri) {
+        preparandoFoto = true
+        viewModelScope.launch {
+            val ruta = withContext(Dispatchers.IO) { Fotos.preparar(app, uri) }
+            preparandoFoto = false
+            if (ruta == null) aviso("No pude abrir esa foto. Probá con otra.")
+            else fotoPendiente = ruta
+        }
+    }
+
+    fun sacarFoto() { fotoPendiente = null; borrarFotosSinUso() }
+
     // ---------- Mandar un mensaje ----------
     fun enviar(texto: String) {
-        val pedido = texto.trim()
-        if (pedido.isEmpty() || pensando != null) return
+        val foto = fotoPendiente
+        // Con foto se puede mandar sin escribir nada
+        val pedido = texto.trim().ifEmpty { if (foto != null) "Mirá esta foto." else "" }
+        if (pedido.isEmpty() || pensando != null || preparandoFoto) return
         if (!ajustes.tieneClaves) { mostrarConfig = true; return }
         voz.callar()
-        burbujas.add(Burbuja(Tipo.USUARIO, pedido))
-        historial.add(mensajeUsuario(pedido))
+        fotoPendiente = null
+        burbujas.add(Burbuja(Tipo.USUARIO, texto.trim(), foto = foto))
+        historial.add(mensajeUsuario(pedido, listOfNotNull(foto)))
         guardar()
         viewModelScope.launch { responderYDerivar(pedido) }
     }
@@ -141,6 +164,9 @@ class Charla(app: Application) : AndroidViewModel(app) {
             val destino = Equipo.buscar(marca.groupValues[1])
             if (destino == null || destino == personalidad) break
             val anterior = personalidad
+            // La foto del pedido también pasa a la nueva personalidad (si no, Homer no ve la heladera)
+            val fotos = historial.lastOrNull { it.optString("role") == "user" && fotosDe(it).isNotEmpty() }
+                ?.let { fotosDe(it) } ?: emptyList()
             val resumen = historial.takeLast(6).joinToString("\n") {
                 (if (it.optString("role") == "user") "Usuario" else anterior.nombre) + ": " + textoDe(it)
             }
@@ -148,7 +174,7 @@ class Charla(app: Application) : AndroidViewModel(app) {
             aviso("${anterior.nombre} te pasó con ${destino.nombre}")
             historial = mutableListOf(mensajeUsuario(
                 "(Contexto: el usuario venía hablando con ${anterior.nombre}, que te pasó el pedido. " +
-                "Lo último que hablaron:\n$resumen)\n\nPedido del usuario: $pedido"))
+                "Lo último que hablaron:\n$resumen)\n\nPedido del usuario: $pedido", fotos))
             respuesta = responder()
             pases++
         }
@@ -252,6 +278,7 @@ class Charla(app: Application) : AndroidViewModel(app) {
         cambiarPersonalidad(Equipo.lisa)
         burbujas.add(Burbuja(Tipo.IA, "Hola, soy **Lisa**. ¿En qué te ayudo?", "lisa"))
         ajustes.guardar("charla", null)
+        borrarFotosSinUso()
     }
 
     private fun guardar() {
@@ -261,7 +288,7 @@ class Charla(app: Application) : AndroidViewModel(app) {
             val f = JSONArray()
             x.fuentes.forEach { f.put(JSONObject().put("t", it.titulo).put("l", it.link).put("f", it.fecha)) }
             b.put(JSONObject().put("tipo", x.tipo.name).put("texto", x.texto).put("quien", x.quien)
-                .put("fuentes", f).put("seg", x.segundos))
+                .put("fuentes", f).put("seg", x.segundos).put("foto", x.foto))
         }
         val h = JSONArray(); historial.forEach { h.put(it) }
         ajustes.guardar("charla", JSONObject().put("burbujas", b).put("historial", h)
@@ -278,7 +305,7 @@ class Charla(app: Application) : AndroidViewModel(app) {
             burbujas.add(Burbuja(Tipo.valueOf(x.getString("tipo")), x.getString("texto"),
                 x.optString("quien").ifBlank { null },
                 (0 until f.length()).map { f.getJSONObject(it).let { y -> Fuente(y.optString("t"), y.optString("l"), y.optString("f")) } },
-                x.optString("seg").ifBlank { null }))
+                x.optString("seg").ifBlank { null }, foto = x.optString("foto").ifBlank { null }))
         }
         val h = json.optJSONArray("historial") ?: JSONArray()
         historial = (0 until h.length()).map { h.getJSONObject(it) }.toMutableList()
@@ -288,6 +315,12 @@ class Charla(app: Application) : AndroidViewModel(app) {
             burbujas.add(Burbuja(Tipo.AVISO, "La respuesta anterior se cortó (se cerró la app mientras pensaba).", reintentar = true))
         }
         return true
+    }
+
+    /** Borra del celular las fotos que ya no aparecen en la charla. */
+    private fun borrarFotosSinUso() {
+        val enUso = burbujas.mapNotNull { it.foto }.toSet() + historial.flatMap { fotosDe(it) } + listOfNotNull(fotoPendiente)
+        Fotos.borrarSalvo(app, enUso)
     }
 
     override fun onCleared() {

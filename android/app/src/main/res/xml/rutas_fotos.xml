@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- La única carpeta que la app de cámara puede escribir: donde deja la foto que se saca -->
+<paths>
+    <cache-path name="camara" path="camara/" />
+</paths>

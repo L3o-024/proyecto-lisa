@@ -8,6 +8,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import android.content.ActivityNotFoundException
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -26,12 +30,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 
@@ -137,8 +145,10 @@ fun VistaBurbuja(c: Charla, indice: Int, b: Burbuja) {
     val colorP = p?.let { Color(it.color) } ?: Color(0xFF8A4FFF)
     when (b.tipo) {
         Tipo.USUARIO -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Box(Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF3A3A55)).padding(10.dp)) {
-                TextoMarkdown(b.texto, Color(0xFFB9A2FF))
+            Column(Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF3A3A55)).padding(10.dp),
+                horizontalAlignment = Alignment.End) {
+                b.foto?.let { Miniatura(it, Modifier.size(180.dp)) }
+                if (b.texto.isNotBlank()) TextoMarkdown(b.texto, Color(0xFFB9A2FF))
             }
         }
         Tipo.IA -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(TARJETA)) {
@@ -184,17 +194,68 @@ fun Pensando(c: Charla) {
     Text("${c.pensando} ⏱ $seg s", color = GRIS, fontSize = 14.sp, modifier = Modifier.padding(6.dp))
 }
 
+/** Foto chiquita (en la burbuja o arriba de la barra). */
+@Composable
+fun Miniatura(ruta: String, modifier: Modifier) {
+    val imagen = remember(ruta) { Fotos.miniatura(ruta)?.asImageBitmap() }
+    if (imagen == null) Text("📷 (foto borrada)", color = GRIS, fontSize = 13.sp)
+    else Image(imagen, "Foto que mandaste", modifier.clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop)
+}
+
+/** Botón 📷: abre un menú para sacar una foto o elegir una de la galería. */
+@Composable
+fun BotonFoto(c: Charla, habilitado: Boolean) {
+    val contexto = LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    // Galería: el selector de fotos de Android, no necesita permisos
+    val galeria = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) c.ponerFoto(uri)
+    }
+    // Cámara: la app de cámara del celu guarda la foto en un archivo nuestro
+    val uriCamara = remember {
+        lazy { FileProvider.getUriForFile(contexto, contexto.packageName + ".fotos", Fotos.archivoCamara(contexto)) }
+    }
+    val camara = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        if (ok) c.ponerFoto(uriCamara.value)
+    }
+    Box {
+        IconButton(onClick = { menu = true }, enabled = habilitado, modifier = Modifier.size(52.dp)) {
+            Text("📷", fontSize = 22.sp)
+        }
+        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("Sacar una foto") }, onClick = {
+                menu = false
+                try { camara.launch(uriCamara.value) } catch (_: ActivityNotFoundException) { }
+            })
+            DropdownMenuItem(text = { Text("Elegir de la galería") }, onClick = {
+                menu = false
+                galeria.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            })
+        }
+    }
+}
+
 @Composable
 fun BarraEscribir(c: Charla, color: Color) {
     var texto by rememberSaveable { mutableStateOf("") }
     val ocupado = c.pensando != null
+    val foto = c.fotoPendiente
+    if (foto != null || c.preparandoFoto) {
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (foto != null) {
+                Miniatura(foto, Modifier.size(64.dp))
+                TextButton(onClick = { c.sacarFoto() }) { Text("✕ Sacar foto", color = GRIS) }
+            } else Text("Preparando la foto...", color = GRIS, fontSize = 13.sp)
+        }
+    }
     Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
+        BotonFoto(c, !ocupado)
         OutlinedTextField(texto, { texto = it }, Modifier.weight(1f), maxLines = 5,
             placeholder = { Text("Escribile a ${c.personalidad.nombre}...") },
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             shape = RoundedCornerShape(20.dp))
         Spacer(Modifier.width(6.dp))
-        if (texto.isBlank()) {
+        if (texto.isBlank() && foto == null) {
             val escuchando = c.esfera == EstadoEsfera.ESCUCHANDO
             FilledIconButton(onClick = { if (escuchando) c.dejarDeEscuchar() else c.escuchar() },
                 enabled = !ocupado, modifier = Modifier.size(52.dp), shape = CircleShape,

@@ -15,8 +15,34 @@ fun textoDe(contenido: JSONObject): String {
     return (0 until partes.length()).joinToString("") { partes.getJSONObject(it).optString("text") }
 }
 
-fun mensajeUsuario(texto: String): Contenido =
-    JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", texto)))
+/** Mensaje del usuario: primero el texto y después las fotos (si mandó alguna). */
+fun mensajeUsuario(texto: String, fotos: List<String> = emptyList()): Contenido {
+    val partes = JSONArray().put(JSONObject().put("text", texto))
+    fotos.forEach { partes.put(Fotos.parte(it)) }
+    return JSONObject().put("role", "user").put("parts", partes)
+}
+
+/** Las rutas de las fotos que tiene un mensaje. */
+fun fotosDe(contenido: JSONObject): List<String> {
+    val partes = contenido.optJSONArray("parts") ?: return emptyList()
+    return (0 until partes.length()).mapNotNull { partes.getJSONObject(it).optString("fotoLocal").ifBlank { null } }
+}
+
+/**
+ * Copia de un mensaje lista para mandar: cada {"fotoLocal": ruta} pasa a ser la imagen
+ * en base64 (inlineData). Si el archivo ya no está, queda un texto que lo avisa.
+ */
+fun paraGemini(contenido: JSONObject, leerFoto: (String) -> String?): JSONObject {
+    val copia = JSONObject(contenido.toString())
+    val partes = copia.optJSONArray("parts") ?: return copia
+    for (i in 0 until partes.length()) {
+        val ruta = partes.getJSONObject(i).optString("fotoLocal").ifBlank { null } ?: continue
+        val datos = leerFoto(ruta)
+        partes.put(i, if (datos == null) JSONObject().put("text", "(Acá había una foto que ya se borró.)")
+            else JSONObject().put("inlineData", JSONObject().put("mimeType", "image/jpeg").put("data", datos)))
+    }
+    return copia
+}
 
 fun mensajeModelo(texto: String): Contenido =
     JSONObject().put("role", "model").put("parts", JSONArray().put(JSONObject().put("text", texto)))
@@ -35,6 +61,8 @@ class Gemini(
     private val avisarEnChat: (String) -> Unit,
     /** el modelo en uso cambió: para el selector de arriba */
     private val alCambiarModelo: (List<String>, String) -> Unit,
+    /** lee una foto guardada y la devuelve en base64 (en las pruebas se cambia por una falsa) */
+    private val leerFoto: (String) -> String? = Fotos::enBase64,
 ) {
     companion object {
         const val SEGUNDOS_MAX = 25L
@@ -153,7 +181,7 @@ class Gemini(
     suspend fun preguntar(p: Personalidad, historial: List<Contenido>, avisar: (String) -> Unit): Pair<String, List<Fuente>> {
         val instr = instrucciones(p)
         val contenidos = JSONArray()
-        historial.forEach { contenidos.put(JSONObject(it.toString())) }
+        historial.forEach { contenidos.put(paraGemini(it, leerFoto)) }
 
         // Algunos modelos ignoran la fecha de las instrucciones: se la pega al último mensaje del usuario
         val ahora = ZonedDateTime.now().format(DateTimeFormatter.ofPattern("EEEE d 'de' MMMM 'de' yyyy, HH:mm", ES_AR))
@@ -161,7 +189,8 @@ class Gemini(
             val m = contenidos.getJSONObject(i)
             val primera = m.optJSONArray("parts")?.optJSONObject(0)
             if (m.optString("role") == "user" && primera != null && primera.has("text")) {
-                contenidos.put(i, mensajeUsuario("[Fecha y hora actual: $ahora. Usá esta fecha, no otra.]\n" + primera.getString("text")))
+                // Solo se cambia el texto: las fotos que vienen atrás quedan como estaban
+                primera.put("text", "[Fecha y hora actual: $ahora. Usá esta fecha, no otra.]\n" + primera.getString("text"))
                 break
             }
         }

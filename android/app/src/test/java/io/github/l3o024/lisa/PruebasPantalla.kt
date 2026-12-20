@@ -47,4 +47,23 @@ class PruebasPantalla {
         regla.onNodeWithText("Esto es para Rocky, te paso con él.").assertExists()
         regla.onRoot().captureRoboImage("build/capturas/2-chat.png")
     }
+
+    @Test fun chatConFoto() {
+        regla.mainClock.autoAdvance = false
+        val c = charla()
+        // Una foto de prueba (un cuadrado naranja) guardada como si la hubiera elegido el usuario
+        val archivo = java.io.File(Fotos.carpeta(regla.activity), "prueba.jpg")
+        val imagen = android.graphics.Bitmap.createBitmap(400, 300, android.graphics.Bitmap.Config.ARGB_8888)
+        imagen.eraseColor(0xFFE8833A.toInt())
+        archivo.outputStream().use { imagen.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }
+        regla.runOnUiThread {
+            c.mostrarConfig = false
+            c.burbujas.add(Burbuja(Tipo.USUARIO, "¿Qué cocino con esto?", foto = archivo.absolutePath))
+            c.burbujas.add(Burbuja(Tipo.IA, "Con eso sale una **tortilla de papas**.", "homer", segundos = "3,2 s"))
+        }
+        avanzar()
+        regla.onNodeWithText("¿Qué cocino con esto?").assertExists()
+        regla.onNodeWithText("📷").assertExists()
+        regla.onRoot().captureRoboImage("build/capturas/3-foto.png")
+    }
 }
