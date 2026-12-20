@@ -3,7 +3,7 @@
 // ============================================================
 
 // Versión de la app: se cambia en cada publicación, así se ve si el celu tiene la última
-const VERSION_APP = "2026-12-19 · 08:00 (etapa 3: avatares animados)";
+const VERSION_APP = "2026-12-19 · 08:00 (etapa 3: esfera animada)";
 
 // ---------- Referencias a los elementos de la página ----------
 const chat = document.getElementById("chat");
@@ -465,16 +465,19 @@ const avatar = document.getElementById("avatar");
 const nombrePersonalidad = document.getElementById("nombre-personalidad");
 const botonVolver = document.getElementById("boton-volver");
 
-// Estado del avatar animado: "" (quieta), "pensando", "hablando" o "escuchando".
-// La animación de cada estado está en avatares.css.
+// La esfera animada (esfera.js) se dibuja una sola vez; después solo cambia el color y el estado.
+avatar.innerHTML = dibujarEsfera();
+
+// Estado de la esfera: "" (quieta), "pensando", "hablando" o "escuchando".
+// La animación de cada estado está en esfera.css.
 let relojHablando = null;
 function estadoAvatar(estado) {
   clearTimeout(relojHablando);
-  avatar.className = "avatar-animado " + estado;
+  avatar.className = "esfera " + estado;
 }
 
 // Hace "hablar" al avatar un rato según el largo de la respuesta
-// (entre 1,5 y 6 segundos). Cuando haya voz, va a hablar mientras suena.
+// (entre 1,5 y 6 segundos): tiembla. Cuando haya voz, va a hablar mientras suena.
 function hablarUnRato(texto) {
   estadoAvatar("hablando");
   const ms = Math.min(6000, 1500 + texto.length * 15);
@@ -484,8 +487,8 @@ function hablarUnRato(texto) {
 function cambiarPersonalidad(personalidad) {
   personalidadActual = personalidad;
   document.documentElement.style.setProperty("--color-personalidad", personalidad.color);
-  // Dibujo animado de la personalidad (avatares.js). La clave es el nombre en minúsculas.
-  avatar.innerHTML = dibujarAvatar(personalidad.nombre.toLowerCase());
+  // La esfera toma el color de la personalidad
+  avatar.style.setProperty("--c", personalidad.color);
   estadoAvatar("");
   nombrePersonalidad.textContent = personalidad.nombre;
   campoMensaje.placeholder = "Escribile a " + personalidad.nombre + "...";
