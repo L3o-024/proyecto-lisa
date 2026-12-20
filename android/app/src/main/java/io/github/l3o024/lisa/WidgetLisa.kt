@@ -60,6 +60,10 @@ class WidgetLisa : AppWidgetProvider() {
                 v.setImageViewResource(R.id.widget_borde, BORDES[e.borde.coerceAtMost(BORDES.size) - 1])
                 v.setInt(R.id.widget_borde, "setColorFilter", e.real(e.colorBorde, p) or OPACO)
             }
+            // El borde va hacia adentro del contorno: el contenido se corre para no taparlo
+            val dp = contexto.resources.displayMetrics.density
+            val relleno = (((if (layout == R.layout.widget_lisa) 8 else 5) + e.borde.coerceAtLeast(0)) * dp).toInt()
+            v.setViewPadding(R.id.widget_raiz, relleno, relleno, relleno, relleno)
             v.setImageViewBitmap(R.id.widget_esfera, dibujarEsfera(p.color.toInt(), 256))
             // Palabras, sueltas o en pastillas
             val texto = e.colorTexto or OPACO

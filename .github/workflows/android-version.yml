@@ -40,7 +40,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          nombre="lisa-1.0.${GITHUB_RUN_NUMBER}.apk"
+          nombre="Lisa-v1.0.${GITHUB_RUN_NUMBER}-${GITHUB_RUN_NUMBER}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$nombre"
           gh release create "android-v1.0.${GITHUB_RUN_NUMBER}" "$nombre" \
             --target "$GITHUB_SHA" \
