@@ -164,6 +164,16 @@ fun VistaBurbuja(c: Charla, indice: Int, b: Burbuja) {
             Text(b.texto, fontSize = 13.sp, color = GRIS)
             if (b.reintentar) OutlinedButton(onClick = { c.reintentar(indice) }) { Text("Reintentar") }
         }
+        // Memoria automática: la personalidad propone guardar un dato y el usuario decide
+        Tipo.RECORDAR -> Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(colorP.copy(alpha = 0.15f)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text("💾 ¿Lo guardo en Sobre mí?", fontSize = 13.sp, color = GRIS)
+            Text(b.texto, color = TEXTO)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { c.responderRecordar(indice, true) }) { Text("Guardar", color = claroLink(colorP)) }
+                TextButton(onClick = { c.responderRecordar(indice, false) }) { Text("No", color = GRIS) }
+            }
+        }
         Tipo.ERROR -> Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0x55B00020)).padding(10.dp)) {
             TextoMarkdown(b.texto, Color.White)
             b.segundos?.let { Text("⏱ $it", fontSize = 11.sp, color = GRIS) }

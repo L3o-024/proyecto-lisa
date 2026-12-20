@@ -148,3 +148,53 @@ class PruebasFotos {
         assertTrue(enviado.getJSONArray("parts").getJSONObject(1).getString("text").contains("se borró"))
     }
 }
+
+class PruebasCharlaLiviana {
+    private fun charla(n: Int) = (1..n).map { if (it % 2 == 1) mensajeUsuario("pregunta $it") else mensajeModelo("respuesta $it") }
+
+    @Test fun mandaSoloLosUltimos() {
+        val enviado = recortar(charla(30))
+        assertEquals(12, enviado.size)
+        assertEquals("pregunta 19", textoDe(enviado.first()))
+        assertEquals("respuesta 30", textoDe(enviado.last()))
+    }
+
+    @Test fun siempreEmpiezaPorElUsuario() {
+        val enviado = recortar(charla(31), maximo = 12)
+        assertEquals("user", enviado.first().optString("role"))
+        assertEquals("pregunta 31", textoDe(enviado.last()))
+    }
+
+    @Test fun lasFotosViejasNoViajan() {
+        val h = listOf(
+            mensajeUsuario("a", listOf("/f/1.jpg")), mensajeModelo("ok"),
+            mensajeUsuario("b", listOf("/f/2.jpg")), mensajeModelo("ok"),
+            mensajeUsuario("c", listOf("/f/3.jpg")))
+        val enviado = recortar(h)
+        assertEquals(emptyList<String>(), fotosDe(enviado[0]))
+        assertEquals(listOf("/f/2.jpg"), fotosDe(enviado[2]))
+        assertEquals(listOf("/f/3.jpg"), fotosDe(enviado[4]))
+        // El historial guardado no se toca
+        assertEquals(listOf("/f/1.jpg"), fotosDe(h[0]))
+    }
+
+    @Test fun charlaCortaQuedaIgual() = assertEquals(3, recortar(charla(3)).size)
+}
+
+class PruebasMemoria {
+    @Test fun encuentraElDatoYLoSacaDelTexto() {
+        val r = "Dale, anotado.\n[RECORDAR: Se mudó a Funes.]"
+        assertEquals("Se mudó a Funes", datoParaRecordar(r, ""))
+        assertEquals("Dale, anotado.", sinMarcas(r))
+    }
+
+    @Test fun siYaEstaEnSobreMiNoPregunta() =
+        assertNull(datoParaRecordar("ok [RECORDAR: Tiene una YBR 125]", "- tiene una ybr 125 2012"))
+
+    @Test fun sinMarcaNoHayNada() = assertNull(datoParaRecordar("Hola", ""))
+
+    @Test fun lasInstruccionesPidenLaMarca() {
+        val texto = Gemini.armarInstrucciones("", "Sos Lisa.", Equipo.lisa, "", "hoy")
+        assertTrue(texto.contains("[RECORDAR:"))
+    }
+}

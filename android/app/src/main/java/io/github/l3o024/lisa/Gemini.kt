@@ -28,6 +28,33 @@ fun fotosDe(contenido: JSONObject): List<String> {
     return (0 until partes.length()).mapNotNull { partes.getJSONObject(it).optString("fotoLocal").ifBlank { null } }
 }
 
+/** Cuántos mensajes de la charla se mandan en cada pregunta (6 idas y vueltas). */
+const val MENSAJES_A_MANDAR = 12
+/** Las fotos solo van en los últimos mensajes del usuario: las viejas pesan mucho y gastan cupo. */
+const val FOTOS_A_MANDAR = 2
+
+/**
+ * Charla más liviana: se mandan solo los últimos mensajes, empezando siempre por uno del usuario
+ * (Gemini lo pide así). Las fotos de mensajes viejos se cambian por un texto corto.
+ * El historial completo se sigue viendo en pantalla; esto es solo lo que viaja a Gemini.
+ */
+fun recortar(historial: List<Contenido>, maximo: Int = MENSAJES_A_MANDAR, fotos: Int = FOTOS_A_MANDAR): List<Contenido> {
+    var desde = maxOf(0, historial.size - maximo)
+    while (desde < historial.size && historial[desde].optString("role") != "user") desde++
+    val ultimos = historial.subList(desde, historial.size).map { JSONObject(it.toString()) }
+    var fotosVistas = 0
+    for (m in ultimos.asReversed()) {
+        if (fotosDe(m).isEmpty()) continue
+        fotosVistas++
+        if (fotosVistas <= fotos) continue
+        val partes = m.getJSONArray("parts")
+        for (i in 0 until partes.length()) {
+            if (partes.getJSONObject(i).has("fotoLocal")) partes.put(i, JSONObject().put("text", "(foto que mandó antes)"))
+        }
+    }
+    return ultimos
+}
+
 /**
  * Copia de un mensaje lista para mandar: cada {"fotoLocal": ruta} pasa a ser la imagen
  * en base64 (inlineData). Si el archivo ya no está, queda un texto que lo avisa.
@@ -91,8 +118,15 @@ class Gemini(
             if (sobreMi.isNotBlank()) {
                 texto += "\n\n## Lo que sabés del usuario (lo escribió él en 'Sobre mí')\n$sobreMi"
             }
-            return texto
+            return texto + "\n\n" + REGLA_RECORDAR
         }
+
+        /** Memoria automática (solo en la app de Android): la personalidad propone, el usuario decide. */
+        const val REGLA_RECORDAR = """## Recordar datos del usuario
+Si en este mensaje el usuario cuenta un dato suyo que dura en el tiempo y sirve para ayudarlo después (dónde vive, qué vehículo o equipos tiene, su trabajo, gustos, gente con la que vive) y que no está en "Sobre mí", agregá al final de tu respuesta una línea así:
+[RECORDAR: el dato corto, en tercera persona]
+Ejemplo: [RECORDAR: Tiene una Yamaha YBR 125 2012]
+Una sola por respuesta. No la uses para cosas pasajeras (qué hace hoy, una duda puntual) ni para datos que no te contó él. La app le pregunta si lo guarda; no lo menciones en el texto."""
     }
 
     private fun instrucciones(p: Personalidad): String {
@@ -181,7 +215,7 @@ class Gemini(
     suspend fun preguntar(p: Personalidad, historial: List<Contenido>, avisar: (String) -> Unit): Pair<String, List<Fuente>> {
         val instr = instrucciones(p)
         val contenidos = JSONArray()
-        historial.forEach { contenidos.put(paraGemini(it, leerFoto)) }
+        recortar(historial).forEach { contenidos.put(paraGemini(it, leerFoto)) }
 
         // Algunos modelos ignoran la fecha de las instrucciones: se la pega al último mensaje del usuario
         val ahora = ZonedDateTime.now().format(DateTimeFormatter.ofPattern("EEEE d 'de' MMMM 'de' yyyy, HH:mm", ES_AR))

@@ -17,7 +17,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class Tipo { USUARIO, IA, AVISO, ERROR }
+enum class Tipo { USUARIO, IA, AVISO, ERROR, RECORDAR }
 enum class EstadoEsfera { QUIETA, ESCUCHANDO, PENSANDO, HABLANDO }
 
 data class Burbuja(
@@ -32,6 +32,19 @@ data class Burbuja(
 
 /** La marca que pone una personalidad para derivar: [DERIVAR:Rocky] */
 val MARCA_DERIVAR = Regex("\\[DERIVAR:\\s*([^\\]\\s]+)\\s*]", RegexOption.IGNORE_CASE)
+
+/** La marca para proponer guardar un dato en "Sobre mí": [RECORDAR: Vendió la moto] */
+val MARCA_RECORDAR = Regex("\\[RECORDAR:\\s*([^\\]]+?)\\s*]", RegexOption.IGNORE_CASE)
+
+/** Saca las marcas de la respuesta, para mostrarla y leerla en voz alta. */
+fun sinMarcas(texto: String) = texto.replace(MARCA_DERIVAR, "").replace(MARCA_RECORDAR, "").trim()
+
+/** El dato que la personalidad propone recordar, si no está ya en "Sobre mí". */
+fun datoParaRecordar(texto: String, sobreMi: String): String? {
+    val dato = MARCA_RECORDAR.find(texto)?.groupValues?.get(1)?.trim()?.trimEnd('.') ?: return null
+    if (dato.isEmpty() || sobreMi.contains(dato, ignoreCase = true)) return null
+    return dato
+}
 
 /** Todo el chat: mensajes, personalidad activa, derivación y guardado (como app.js). */
 class Charla(private val app: Application) : AndroidViewModel(app) {
@@ -120,6 +133,19 @@ class Charla(private val app: Application) : AndroidViewModel(app) {
 
     private fun aviso(texto: String) { burbujas.add(Burbuja(Tipo.AVISO, texto)); guardar() }
 
+    // ---------- Memoria automática ----------
+    /** Respuesta a "¿Lo guardo en Sobre mí?": si dice que sí, se agrega como una línea más. */
+    fun responderRecordar(indice: Int, guardarlo: Boolean) {
+        val b = burbujas.getOrNull(indice) ?: return
+        if (b.tipo != Tipo.RECORDAR) return
+        if (guardarlo) {
+            val actual = ajustes.sobreMi.trimEnd()
+            ajustes.sobreMi = (if (actual.isEmpty()) "" else actual + "\n") + "- " + b.texto
+        }
+        burbujas[indice] = Burbuja(Tipo.AVISO, if (guardarlo) "Guardado en Sobre mí: ${b.texto}" else "No lo guardé.")
+        guardar()
+    }
+
     // ---------- Fotos ----------
     /** El usuario eligió o sacó una foto: se achica en segundo plano y queda esperando a que mande. */
     fun ponerFoto(uri: android.net.Uri) {
@@ -189,8 +215,9 @@ class Charla(private val app: Application) : AndroidViewModel(app) {
         pensando = "${p.nombre} está pensando..."
         try {
             val (texto, fuentes) = gemini.preguntar(p, historial) { pensando = it }
-            val visible = texto.replace(MARCA_DERIVAR, "").trim()
+            val visible = sinMarcas(texto)
             burbujas.add(Burbuja(Tipo.IA, visible, p.clave, fuentes, segundos()))
+            datoParaRecordar(texto, ajustes.sobreMi)?.let { burbujas.add(Burbuja(Tipo.RECORDAR, it, p.clave)) }
             historial.add(mensajeModelo(visible))
             guardar()
             hablar(visible, p)

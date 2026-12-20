@@ -60,10 +60,12 @@ class PruebasPantalla {
             c.mostrarConfig = false
             c.burbujas.add(Burbuja(Tipo.USUARIO, "¿Qué cocino con esto?", foto = archivo.absolutePath))
             c.burbujas.add(Burbuja(Tipo.IA, "Con eso sale una **tortilla de papas**.", "homer", segundos = "3,2 s"))
+            c.burbujas.add(Burbuja(Tipo.RECORDAR, "Le gusta la tortilla con cebolla", "homer"))
         }
         avanzar()
         regla.onNodeWithText("¿Qué cocino con esto?").assertExists()
         regla.onNodeWithText("📷").assertExists()
+        regla.onNodeWithText("💾 ¿Lo guardo en Sobre mí?").assertExists()
         regla.onRoot().captureRoboImage("build/capturas/3-foto.png")
     }
 }
