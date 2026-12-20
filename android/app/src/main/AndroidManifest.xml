@@ -66,6 +66,17 @@
                 android:resource="@xml/rutas_fotos" />
         </provider>
 
+        <!-- Estilo del widget: se abre al ponerlo y al mantenerlo apretado -> ajustes -->
+        <activity
+            android:name=".ConfigWidget"
+            android:exported="true"
+            android:label="Estilo del widget"
+            android:theme="@style/Tema.Lisa">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <!-- Widget de la pantalla de inicio -->
         <receiver
             android:name=".WidgetLisa"
