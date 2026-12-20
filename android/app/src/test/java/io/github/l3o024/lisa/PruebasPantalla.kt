@@ -5,6 +5,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.lifecycle.ViewModelProvider
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,5 +68,24 @@ class PruebasPantalla {
         regla.onNodeWithText("📷").assertExists()
         regla.onNodeWithText("💾 ¿Lo guardo en Sobre mí?").assertExists()
         regla.onRoot().captureRoboImage("build/capturas/3-foto.png")
+    }
+
+    @Test fun listaDeCharlas() {
+        regla.mainClock.autoAdvance = false
+        val c = charla()
+        regla.runOnUiThread {
+            c.mostrarConfig = false
+            c.charlas.guardar("c1", org.json.JSONObject().put("titulo", "Mi YBR no arranca en frío").put("actualizada", 1766200000000L)
+                .put("burbujas", org.json.JSONArray().put(org.json.JSONObject().put("tipo", "USUARIO").put("texto", "Mi YBR no arranca en frío"))))
+            c.charlas.guardar("c2", org.json.JSONObject().put("titulo", "📷 Foto").put("actualizada", 1766300000000L))
+            c.abrirListaCharlas()
+        }
+        avanzar()
+        regla.onNodeWithText("Mi YBR no arranca en frío").assertExists()
+        regla.onRoot().captureRoboImage("build/capturas/4-charlas.png")
+        regla.runOnUiThread { c.abrirCharla("c1") }
+        avanzar()
+        regla.onNodeWithText("Mi YBR no arranca en frío").assertExists()
+        assertEquals(false, c.mostrarCharlas)
     }
 }

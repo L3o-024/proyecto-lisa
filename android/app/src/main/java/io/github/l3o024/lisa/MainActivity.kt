@@ -84,6 +84,9 @@ fun PantallaLisa(c: Charla) {
         if (c.mostrarConfig) {
             BackHandler { c.mostrarConfig = false }
             Configuracion(c)
+        } else if (c.mostrarCharlas) {
+            BackHandler { c.mostrarCharlas = false }
+            ListaCharlas(c)
         } else {
             ListaChat(c, Modifier.weight(1f))
             BarraEscribir(c, color)
@@ -102,6 +105,9 @@ fun Encabezado(c: Charla, color: Color) {
         }
         if (c.personalidad != Equipo.lisa) {
             TextButton(onClick = { c.volverConLisa() }) { Text("↩ Lisa", color = TEXTO) }
+        }
+        IconButton(onClick = { if (c.mostrarCharlas) c.mostrarCharlas = false else c.abrirListaCharlas() }) {
+            Text("💬", fontSize = 22.sp)
         }
         IconButton(onClick = { c.mostrarConfig = !c.mostrarConfig }) { Text("⚙️", fontSize = 22.sp) }
     }
@@ -281,6 +287,41 @@ fun BarraEscribir(c: Charla, color: Color) {
     }
 }
 
+/** Pantalla con las charlas guardadas: tocar una la abre, 🗑 la borra. */
+@Composable
+fun ListaCharlas(c: Charla) {
+    val formato = remember { java.text.SimpleDateFormat("d/M HH:mm", java.util.Locale.forLanguageTag("es-AR")) }
+    var aBorrar by remember { mutableStateOf<ResumenCharla?>(null) }
+    Column(Modifier.fillMaxSize().padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Charlas", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Button(onClick = { c.nuevaCharla() }, enabled = c.pensando == null) { Text("+ Nueva") }
+        }
+        if (c.listaCharlas.isEmpty()) Text("Todavía no hay charlas guardadas.", color = GRIS, modifier = Modifier.padding(top = 12.dp))
+        LazyColumn(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(c.listaCharlas.size) { i ->
+                val r = c.listaCharlas[i]
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(TARJETA)
+                    .clickable { c.abrirCharla(r.id) }.padding(start = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                        Text(r.titulo, color = TEXTO, maxLines = 1)
+                        Text(formato.format(java.util.Date(r.actualizada)), fontSize = 12.sp, color = GRIS)
+                    }
+                    IconButton(onClick = { aBorrar = r }) { Text("🗑", fontSize = 18.sp) }
+                }
+            }
+        }
+    }
+    aBorrar?.let { r ->
+        AlertDialog(onDismissRequest = { aBorrar = null },
+            title = { Text("¿Borrar esta charla?") },
+            text = { Text(r.titulo) },
+            confirmButton = { TextButton(onClick = { c.borrarCharla(r.id); aBorrar = null }) { Text("Borrar") } },
+            dismissButton = { TextButton(onClick = { aBorrar = null }) { Text("Cancelar") } })
+    }
+}
+
 @Composable
 fun Configuracion(c: Charla) {
     val a = c.ajustes
@@ -323,7 +364,7 @@ fun Configuracion(c: Charla) {
         }
         if (mensaje.isNotEmpty()) Text(mensaje, color = Color(0xFFFFB4AB))
 
-        OutlinedButton(onClick = { c.nuevaCharla(); c.mostrarConfig = false }) { Text("Nueva charla (borra el chat)") }
+        OutlinedButton(onClick = { c.nuevaCharla(); c.mostrarConfig = false }) { Text("Nueva charla") }
         Text("Versión de la app: ${BuildConfig.VERSION_NAME}", fontSize = 12.sp, color = GRIS)
 
         HorizontalDivider()

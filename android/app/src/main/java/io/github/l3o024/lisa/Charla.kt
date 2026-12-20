@@ -79,6 +79,12 @@ class Charla(private val app: Application) : AndroidViewModel(app) {
     var fotoPendiente by mutableStateOf<String?>(null); private set
     var preparandoFoto by mutableStateOf(false); private set
 
+    /** Las charlas guardadas (se declaran antes del init, que abre la última) */
+    val charlas = Charlas(java.io.File(app.filesDir, "charlas"))
+    /** La charla que está abierta ahora (su archivo en charlas/) */
+    private var idActual = ajustes.leer("charlaActual") ?: charlas.nuevoId()
+    var mostrarCharlas by mutableStateOf(false)
+    var listaCharlas by mutableStateOf<List<ResumenCharla>>(emptyList()); private set
     /** Historial en el formato de Gemini */
     private var historial = mutableListOf<Contenido>()
     private var relojHablando: Job? = null
@@ -158,7 +164,7 @@ class Charla(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun sacarFoto() { fotoPendiente = null; borrarFotosSinUso() }
+    fun sacarFoto() { fotoPendiente?.let { java.io.File(it).delete() }; fotoPendiente = null }
 
     // ---------- Mandar un mensaje ----------
     fun enviar(texto: String) {
@@ -297,18 +303,52 @@ class Charla(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ---------- Guardar la charla ----------
+    // ---------- Varias charlas guardadas ----------
+
+    fun abrirListaCharlas() {
+        listaCharlas = charlas.lista()
+        mostrarCharlas = true
+    }
+
+    /** Empieza una charla en blanco. La anterior queda guardada en la lista. */
     fun nuevaCharla() {
         voz.callar()
+        limpiar()
+        idActual = charlas.nuevoId()
+        ajustes.guardar("charlaActual", idActual)
+        burbujas.add(Burbuja(Tipo.IA, "Hola, soy **Lisa**. ¿En qué te ayudo?", "lisa"))
+        mostrarCharlas = false
+    }
+
+    fun abrirCharla(id: String) {
+        if (pensando != null) return
+        val datos = charlas.leer(id) ?: return
+        voz.callar()
+        limpiar()
+        idActual = id
+        ajustes.guardar("charlaActual", id)
+        cargar(datos)
+        mostrarCharlas = false
+    }
+
+    fun borrarCharla(id: String) {
+        if (pensando != null) return
+        charlas.borrar(id)
+        if (id == idActual) nuevaCharla()
+        borrarFotosSinUso()
+        listaCharlas = charlas.lista()
+    }
+
+    private fun limpiar() {
         burbujas.clear()
         historial.clear()
+        fotoPendiente = null
         cambiarPersonalidad(Equipo.lisa)
-        burbujas.add(Burbuja(Tipo.IA, "Hola, soy **Lisa**. ¿En qué te ayudo?", "lisa"))
-        ajustes.guardar("charla", null)
-        borrarFotosSinUso()
     }
 
     private fun guardar() {
+        // Una charla sin ningún mensaje del usuario no se guarda (sería solo el "Hola")
+        val primero = burbujas.firstOrNull { it.tipo == Tipo.USUARIO } ?: return
         val b = JSONArray()
         for (x in burbujas) {
             if (x.reintentar) continue
@@ -318,12 +358,35 @@ class Charla(private val app: Application) : AndroidViewModel(app) {
                 .put("fuentes", f).put("seg", x.segundos).put("foto", x.foto))
         }
         val h = JSONArray(); historial.forEach { h.put(it) }
-        ajustes.guardar("charla", JSONObject().put("burbujas", b).put("historial", h)
-            .put("personalidad", personalidad.clave).toString())
+        charlas.guardar(idActual, JSONObject().put("burbujas", b).put("historial", h)
+            .put("personalidad", personalidad.clave)
+            .put("titulo", Charlas.titulo(primero.texto, primero.foto != null))
+            .put("actualizada", System.currentTimeMillis()))
+        ajustes.guardar("charlaActual", idActual)
     }
 
+    /** Al abrir la app: vuelve a la última charla. Devuelve false si no había ninguna. */
     private fun recuperar(): Boolean {
-        val json = try { JSONObject(ajustes.leer("charla") ?: return false) } catch (e: Exception) { return false }
+        // Versiones anteriores guardaban una sola charla en los ajustes: se pasa a la lista
+        ajustes.leer("charla")?.let { vieja ->
+            try {
+                val datos = JSONObject(vieja)
+                val b = datos.optJSONArray("burbujas")
+                val primero = (0 until (b?.length() ?: 0)).map { b!!.getJSONObject(it) }
+                    .firstOrNull { it.optString("tipo") == Tipo.USUARIO.name }
+                if (primero != null) {
+                    datos.put("titulo", Charlas.titulo(primero.optString("texto"), false))
+                        .put("actualizada", System.currentTimeMillis())
+                    charlas.guardar(idActual, datos)
+                }
+            } catch (_: Exception) { }
+            ajustes.guardar("charla", null)
+        }
+        val datos = charlas.leer(idActual) ?: return false
+        return cargar(datos)
+    }
+
+    private fun cargar(json: JSONObject): Boolean {
         val b = json.optJSONArray("burbujas") ?: return false
         if (b.length() == 0) return false
         for (i in 0 until b.length()) {
@@ -344,9 +407,10 @@ class Charla(private val app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    /** Borra del celular las fotos que ya no aparecen en la charla. */
+    /** Borra del celular las fotos que ya no aparecen en ninguna charla. */
     private fun borrarFotosSinUso() {
-        val enUso = burbujas.mapNotNull { it.foto }.toSet() + historial.flatMap { fotosDe(it) } + listOfNotNull(fotoPendiente)
+        val enUso = charlas.fotosEnUso() + burbujas.mapNotNull { it.foto } + historial.flatMap { fotosDe(it) } +
+            listOfNotNull(fotoPendiente)
         Fotos.borrarSalvo(app, enUso)
     }
 

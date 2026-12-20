@@ -198,3 +198,39 @@ class PruebasMemoria {
         assertTrue(texto.contains("[RECORDAR:"))
     }
 }
+
+class PruebasCharlas {
+    private fun carpeta() = kotlin.io.path.createTempDirectory("charlas").toFile()
+
+    @Test fun tituloDelPrimerMensaje() {
+        assertEquals("Mi moto no arranca", Charlas.titulo("Mi moto   no arranca", false))
+        assertEquals("📷 Foto", Charlas.titulo("", true))
+        assertEquals(40, Charlas.titulo("a".repeat(80), false).length)
+    }
+
+    @Test fun guardaYListaLaMasNuevaPrimero() {
+        val c = Charlas(carpeta())
+        c.guardar("c1", org.json.JSONObject().put("titulo", "vieja").put("actualizada", 1L))
+        c.guardar("c2", org.json.JSONObject().put("titulo", "nueva").put("actualizada", 2L))
+        assertEquals(listOf("nueva", "vieja"), c.lista().map { it.titulo })
+        c.borrar("c2")
+        assertEquals(listOf("vieja"), c.lista().map { it.titulo })
+    }
+
+    @Test fun guardaSoloLasUltimas50() {
+        val c = Charlas(carpeta())
+        for (i in 1..55) c.guardar("c$i", org.json.JSONObject().put("titulo", "$i").put("actualizada", i.toLong()))
+        val lista = c.lista()
+        assertEquals(50, lista.size)
+        assertEquals("55", lista.first().titulo)
+        assertEquals("6", lista.last().titulo)
+    }
+
+    @Test fun sabeQueFotosSeUsan() {
+        val c = Charlas(carpeta())
+        val h = org.json.JSONArray().put(mensajeUsuario("x", listOf("/f/a.jpg")))
+        val b = org.json.JSONArray().put(org.json.JSONObject().put("tipo", "USUARIO").put("foto", "/f/b.jpg"))
+        c.guardar("c1", org.json.JSONObject().put("historial", h).put("burbujas", b))
+        assertEquals(setOf("/f/a.jpg", "/f/b.jpg"), c.fotosEnUso())
+    }
+}
