@@ -5,4 +5,14 @@
         <item name="android:statusBarColor">#141420</item>
         <item name="android:navigationBarColor">#141420</item>
     </style>
+    <!-- Pantalla "Configurar widget": deja ver el fondo de pantalla real detrás de la vista previa (sin pedir permisos). -->
+    <style name="Theme.WidgetLook" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowShowWallpaper">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorAccent">#6750A4</item>
+        <item name="android:colorPrimary">#6750A4</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">#FEF7FF</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
 </resources>

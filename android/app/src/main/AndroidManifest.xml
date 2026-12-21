@@ -71,7 +71,7 @@
             android:name=".ConfigWidget"
             android:exported="true"
             android:label="Estilo del widget"
-            android:theme="@style/Tema.Lisa">
+            android:theme="@style/Theme.WidgetLook">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>

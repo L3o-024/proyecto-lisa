@@ -1,73 +1,46 @@
 package io.github.l3o024.lisa
 
 import android.content.Context
+import io.github.l3o024.lisa.widgetkit.CornerStyle
+import io.github.l3o024.lisa.widgetkit.ItemStyle
+import io.github.l3o024.lisa.widgetkit.LineWidth
+import io.github.l3o024.lisa.widgetkit.TextSize
+import io.github.l3o024.lisa.widgetkit.WidgetLook
+import io.github.l3o024.lisa.widgetkit.WidgetLooks
 
 /**
- * Cómo se ve el widget (la estética estándar de los widgets de Leo):
- * opacidad del fondo en %, pastillas sí o no, grosor del borde (0 = sin línea)
- * y colores separados para las palabras, la línea, las pastillas y el fondo.
- * Se guarda en el celular y vale para todos los widgets de Lisa que tengas puestos.
+ * Cómo se ve cada widget de Lisa (estética estándar de los widgets de Leo, igual en todas sus apps).
+ * Se guarda por widget. Lo que guardaban las versiones anteriores (un estilo para todos) se convierte solo.
  */
-data class EstiloWidget(
-    val opacidad: Int = 70,          // 0 a 100 %
-    val pastillas: Boolean = false,
-    val borde: Int = 1,              // dp, 0 = sin línea
-    val colorTexto: Int = BLANCO,
-    val colorBorde: Int = GRIS,
-    val colorPastilla: Int = AUTO,
-    val colorFondo: Int = NOCHE,
-) {
-    /** AUTO = el color de la personalidad de turno. */
-    fun real(color: Int, p: Personalidad) = if (color == AUTO) p.color.toInt() else color
+object EstiloWidget {
+    private const val ARCHIVO_VIEJO = "widget"
 
-    /** El color de fondo con la opacidad elegida. */
-    val fondoConOpacidad get() = (colorFondo and 0xFFFFFF) or ((opacidad.coerceIn(0, 100) * 255 / 100) shl 24)
+    fun leer(contexto: Context, id: Int): WidgetLook =
+        WidgetLooks.get(contexto, id) ?: viejo(contexto)?.also { WidgetLooks.save(contexto, id, it) } ?: WidgetLook.STANDARD
 
-    fun guardar(contexto: Context) {
-        contexto.getSharedPreferences(ARCHIVO, Context.MODE_PRIVATE).edit()
-            .putInt("opacidad", opacidad).putBoolean("pastillas", pastillas).putInt("borde", borde)
-            .putInt("colorTexto", colorTexto).putInt("colorBorde", colorBorde)
-            .putInt("colorPastilla", colorPastilla).putInt("colorFondo", colorFondo)
-            .apply()
-    }
+    fun guardar(contexto: Context, id: Int, look: WidgetLook) = WidgetLooks.save(contexto, id, look)
 
-    companion object {
-        const val ARCHIVO = "widget"
-        const val AUTO = 0
-        const val BORDE_MAXIMO = 4
-        val BLANCO = 0xFFFFFFFF.toInt()
-        val GRIS = 0xFF5A5A6E.toInt()
-        val NOCHE = 0xFF141420.toInt()
+    fun olvidar(contexto: Context, id: Int) = WidgetLooks.delete(contexto, id)
 
-        /** Los colores para elegir. AUTO va primero en la línea y en las pastillas. */
-        val paleta: List<Pair<String, Int>> = listOf(
-            "Blanco" to BLANCO,
-            "Gris claro" to 0xFFBDBDC8.toInt(),
-            "Gris" to GRIS,
-            "Azul noche" to NOCHE,
-            "Negro" to 0xFF000000.toInt(),
-            "Violeta" to 0xFF8A4FFF.toInt(),
-            "Turquesa" to 0xFF0E9F8E.toInt(),
-            "Celeste" to 0xFF3498DB.toInt(),
-            "Verde" to 0xFF2E7D32.toInt(),
-            "Amarillo" to 0xFFF1C40F.toInt(),
-            "Naranja" to 0xFFD35400.toInt(),
-            "Rojo" to 0xFFC0392B.toInt(),
-            "Rosa" to 0xFFE91E63.toInt(),
+    /** El estilo único de las versiones anteriores, o null si nunca se eligió uno. */
+    private fun viejo(contexto: Context): WidgetLook? {
+        val p = contexto.getSharedPreferences(ARCHIVO_VIEJO, Context.MODE_PRIVATE)
+        if (!p.contains("opacidad")) return null
+        val borde = p.getInt("borde", 1)
+        val auto = 0
+        val colorPastilla = p.getInt("colorPastilla", auto)
+        return WidgetLook(
+            background = p.getInt("colorFondo", 0xFF141420.toInt()) and 0xFFFFFF,
+            backgroundOpacity = p.getInt("opacidad", 70).coerceIn(0, 100),
+            text = p.getInt("colorTexto", -1) and 0xFFFFFF,
+            textSize = TextSize.NORMAL,
+            lineWidth = when { borde <= 0 -> LineWidth.NONE; borde == 1 -> LineWidth.THIN; borde == 2 -> LineWidth.MEDIUM; else -> LineWidth.THICK },
+            lineColor = p.getInt("colorBorde", 0xFF5A5A6E.toInt()).let { if (it == auto) 0x8A4FFF else it and 0xFFFFFF },
+            lineOpacity = 100,
+            corners = CornerStyle.SYSTEM,
+            items = if (p.getBoolean("pastillas", false)) ItemStyle.PILLS else ItemStyle.TEXT,
+            chipColor = if (colorPastilla == auto) 0x8A4FFF else colorPastilla and 0xFFFFFF,
+            accent = WidgetLook.STANDARD.accent,
         )
-
-        fun leer(contexto: Context): EstiloWidget {
-            val p = contexto.getSharedPreferences(ARCHIVO, Context.MODE_PRIVATE)
-            val d = EstiloWidget()
-            return EstiloWidget(
-                opacidad = p.getInt("opacidad", d.opacidad),
-                pastillas = p.getBoolean("pastillas", d.pastillas),
-                borde = p.getInt("borde", d.borde).coerceIn(0, BORDE_MAXIMO),
-                colorTexto = p.getInt("colorTexto", d.colorTexto),
-                colorBorde = p.getInt("colorBorde", d.colorBorde),
-                colorPastilla = p.getInt("colorPastilla", d.colorPastilla),
-                colorFondo = p.getInt("colorFondo", d.colorFondo),
-            )
-        }
     }
 }
