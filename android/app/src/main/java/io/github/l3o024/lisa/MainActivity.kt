@@ -366,7 +366,14 @@ fun Configuracion(c: Charla) {
 
         OutlinedButton(onClick = { c.nuevaCharla(); c.mostrarConfig = false }) { Text("Nueva charla") }
         val contexto = LocalContext.current
-        OutlinedButton(onClick = { contexto.startActivity(android.content.Intent(contexto, ConfigWidget::class.java)) }) {
+        OutlinedButton(onClick = {
+            // Cada widget tiene su estilo: se abre el del primero que tengas puesto.
+            val gestor = android.appwidget.AppWidgetManager.getInstance(contexto)
+            val ids = gestor.getAppWidgetIds(android.content.ComponentName(contexto, WidgetLisa::class.java))
+            if (ids.isEmpty()) mensaje = "Primero poné el widget de Lisa en la pantalla de inicio."
+            else contexto.startActivity(android.content.Intent(contexto, ConfigWidget::class.java)
+                .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, ids.first()))
+        }) {
             Text("Estilo del widget")
         }
         Text("Versión de la app: ${BuildConfig.VERSION_NAME}", fontSize = 12.sp, color = GRIS)

@@ -6,29 +6,45 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RadialGradient
+import android.graphics.RectF
 import android.graphics.Shader
-import android.util.SizeF
-import android.view.View
+import android.graphics.Typeface
+import android.os.Bundle
+import android.text.TextUtils
+import android.text.TextPaint
 import android.widget.RemoteViews
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.createBitmap
+import io.github.l3o024.lisa.widgetkit.ItemStyle
+import io.github.l3o024.lisa.widgetkit.WidgetLook
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
- * Widget de la pantalla de inicio: la esfera y el nombre de la personalidad de turno.
- * Android lo actualiza cada 30 minutos (widget_lisa.xml) y ahí cambia de personalidad.
- * Tocarlo abre Lisa. No se anima: Android no deja animar libremente un widget.
- * El estilo (fondo, opacidad, borde, pastillas, colores) se elige en ConfigWidget.
+ * Widget de la pantalla de inicio: la esfera y el nombre de la personalidad de turno
+ * (y la especialidad si lo agrandás). Android lo actualiza cada 30 minutos (widget_lisa.xml)
+ * y ahí cambia de personalidad. Tocarlo abre Lisa. Se dibuja como imagen para poder tener
+ * pastillas, contornos, esquinas y sombras como en los demás widgets de Leo.
+ * El estilo de cada widget se elige en ConfigWidget.
  */
 class WidgetLisa : AppWidgetProvider() {
 
     override fun onUpdate(contexto: Context, gestor: AppWidgetManager, ids: IntArray) {
-        val vista = armar(contexto, Equipo.deTurno(System.currentTimeMillis()), EstiloWidget.leer(contexto))
-        ids.forEach { gestor.updateAppWidget(it, vista) }
+        val p = Equipo.deTurno(System.currentTimeMillis())
+        ids.forEach { dibujarUno(contexto, gestor, it, p) }
+    }
+
+    override fun onAppWidgetOptionsChanged(contexto: Context, gestor: AppWidgetManager, id: Int, opciones: Bundle) {
+        dibujarUno(contexto, gestor, id, Equipo.deTurno(System.currentTimeMillis()))
+    }
+
+    override fun onDeleted(contexto: Context, ids: IntArray) {
+        ids.forEach { EstiloWidget.olvidar(contexto, it) }
     }
 
     companion object {
@@ -38,56 +54,83 @@ class WidgetLisa : AppWidgetProvider() {
             if (ids.isNotEmpty()) WidgetLisa().onUpdate(contexto, gestor, ids)
         }
 
-        /**
-         * Chico (1x1): esfera y nombre. Más alto: también la especialidad.
-         * Android elige solo el que entra según el tamaño que le diste.
-         */
-        fun armar(contexto: Context, p: Personalidad, e: EstiloWidget): RemoteViews =
-            RemoteViews(mapOf(
-                SizeF(40f, 40f) to vista(contexto, R.layout.widget_lisa_chico, p, e),
-                SizeF(90f, 115f) to vista(contexto, R.layout.widget_lisa, p, e),
-            ))
+        /** Tamaño del widget en dp (en vertical: ancho mínimo y alto máximo). */
+        fun tamano(contexto: Context, id: Int): Pair<Int, Int> {
+            val o = AppWidgetManager.getInstance(contexto).getAppWidgetOptions(id)
+            val w = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 } ?: 70
+            val h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).takeIf { it > 0 } ?: 80
+            return w to h
+        }
 
-        fun vista(contexto: Context, layout: Int, p: Personalidad, e: EstiloWidget): RemoteViews {
-            val v = RemoteViews(contexto.packageName, layout)
-            // Fondo: color y opacidad (la opacidad va aparte para que el color no se aclare)
-            v.setInt(R.id.widget_fondo, "setColorFilter", e.colorFondo or OPACO)
-            v.setInt(R.id.widget_fondo, "setImageAlpha", e.opacidad.coerceIn(0, 100) * 255 / 100)
-            // Línea del borde: grosor (o nada) y color
-            if (e.borde <= 0) v.setViewVisibility(R.id.widget_borde, View.GONE)
-            else {
-                v.setViewVisibility(R.id.widget_borde, View.VISIBLE)
-                v.setImageViewResource(R.id.widget_borde, BORDES[e.borde.coerceAtMost(BORDES.size) - 1])
-                v.setInt(R.id.widget_borde, "setColorFilter", e.real(e.colorBorde, p) or OPACO)
-            }
-            // El borde va hacia adentro del contorno: el contenido se corre para no taparlo
-            val dp = contexto.resources.displayMetrics.density
-            val relleno = (((if (layout == R.layout.widget_lisa) 8 else 5) + e.borde.coerceAtLeast(0)) * dp).toInt()
-            v.setViewPadding(R.id.widget_raiz, relleno, relleno, relleno, relleno)
-            v.setImageViewBitmap(R.id.widget_esfera, dibujarEsfera(p.color.toInt(), 256))
-            // Palabras, sueltas o en pastillas
-            val texto = e.colorTexto or OPACO
-            val pastilla = e.real(e.colorPastilla, p) or OPACO
-            fun palabra(id: Int, valor: String, tenue: Boolean) {
-                v.setTextViewText(id, valor)
-                v.setTextColor(id, if (tenue && !e.pastillas) ColorUtils.setAlphaComponent(texto, 0xB0) else texto)
-                // Sin pastillas: la pastilla queda transparente
-                v.setColorStateList(id, "setBackgroundTintList",
-                    ColorStateList.valueOf(if (e.pastillas) pastilla else 0))
-            }
-            palabra(R.id.widget_nombre, p.nombre, false)
-            if (layout == R.layout.widget_lisa)
-                palabra(R.id.widget_especialidad, p.especialidad.substringBefore(":"), true)
+        private fun dibujarUno(contexto: Context, gestor: AppWidgetManager, id: Int, p: Personalidad) {
+            val (w, h) = tamano(contexto, id)
+            val v = RemoteViews(contexto.packageName, R.layout.widget_lisa_chico)
+            v.setImageViewBitmap(R.id.widget_imagen, dibujar(contexto, p, EstiloWidget.leer(contexto, id), w, h))
+            v.setContentDescription(R.id.widget_imagen, "${p.nombre} de turno. Tocá para abrir Lisa.")
             val abrir = PendingIntent.getActivity(contexto, 0,
                 Intent(contexto, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             v.setOnClickPendingIntent(R.id.widget_raiz, abrir)
-            return v
+            gestor.updateAppWidget(id, v)
         }
 
-        private const val OPACO = 0xFF000000.toInt()
-        private val BORDES = intArrayOf(R.drawable.widget_borde_1, R.drawable.widget_borde_2,
-            R.drawable.widget_borde_3, R.drawable.widget_borde_4)
+        /**
+         * Dibuja el widget de [anchoDp] × [altoDp]. Chico: esfera y nombre.
+         * Con 90 × 115 dp o más, también la especialidad (en el color de resaltado).
+         */
+        fun dibujar(contexto: Context, p: Personalidad, look: WidgetLook, anchoDp: Int, altoDp: Int): Bitmap {
+            val dp = contexto.resources.displayMetrics.density
+            val k = min(1f, 1000f / (max(anchoDp, altoDp) * dp))
+            val d = dp * k
+            val w = max(1, (anchoDp * d).roundToInt()); val h = max(1, (altoDp * d).roundToInt())
+            val bmp = createBitmap(w, h)
+            val c = Canvas(bmp)
+            look.drawBackground(c, contexto, w.toFloat(), h.toFloat(), 16f * d)
+
+            val grande = anchoDp >= 90 && altoDp >= 115
+            val borde = look.lineWidth.dp * d
+            val relleno = (if (grande) 8f else 5f) * d + borde
+            val escala = look.textSize.scale
+            val texto = look.textArgb()
+            val sombra = look.shadowColor
+            val nombre = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = Typeface.DEFAULT_BOLD; color = texto; textAlign = Paint.Align.CENTER
+                textSize = (if (grande) 15f else 13f) * escala * d
+                if (sombra != 0) setShadowLayer(3f * d, 0f, d, sombra)
+            }
+            val espec = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = look.accentArgb(); textAlign = Paint.Align.CENTER; textSize = 11f * escala * d
+                if (sombra != 0) setShadowLayer(3f * d, 0f, d, sombra)
+            }
+            val conFondo = look.items != ItemStyle.TEXT
+            val padX = 8f * d; val padY = (if (conFondo) 2f else 1f) * d
+            fun alto(t: TextPaint) = t.fontMetrics.let { it.descent - it.ascent } + 2 * padY
+
+            var abajo = h - relleno
+            val lineas = mutableListOf<Pair<String, TextPaint>>()
+            lineas += p.nombre to nombre
+            if (grande) lineas += p.especialidad.substringBefore(":") to espec
+            val altoTextos = lineas.sumOf { alto(it.second).toDouble() }.toFloat() + (lineas.size - 1) * 3f * d
+            // Esfera arriba, en el lugar que queda.
+            val lado = min(w - 2 * relleno, abajo - altoTextos - relleno).coerceAtLeast(8f * d)
+            val esfera = dibujarEsfera(p.color.toInt(), max(8, lado.roundToInt()))
+            c.drawBitmap(esfera, (w - esfera.width) / 2f, relleno, null)
+            // Palabras de abajo hacia arriba.
+            var y = abajo
+            for ((t, paint) in lineas.reversed()) {
+                val ah = alto(paint)
+                val maxW = w - 2 * relleno - 2 * padX
+                val s = TextUtils.ellipsize(t, paint, maxW, TextUtils.TruncateAt.END).toString()
+                val tw = paint.measureText(s)
+                val rect = RectF(w / 2f - tw / 2 - padX, y - ah, w / 2f + tw / 2 + padX, y)
+                look.drawItem(c, rect, ah / 2, d)
+                val fm = paint.fontMetrics
+                c.drawText(s, w / 2f, rect.centerY() - (fm.ascent + fm.descent) / 2, paint)
+                y -= ah + 3f * d
+            }
+            look.drawBorder(c, contexto, w.toFloat(), h.toFloat(), 16f * d)
+            return bmp
+        }
 
         /** La misma esfera de la app, quieta: luz en el centro, el color y el borde oscuro. */
         fun dibujarEsfera(color: Int, lado: Int): Bitmap {

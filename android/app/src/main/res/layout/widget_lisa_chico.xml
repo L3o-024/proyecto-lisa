@@ -1,55 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Capas: fondo (color + opacidad), línea del borde y encima la esfera con las palabras -->
+<!-- Todo el widget es una imagen (fondo, borde, esfera y palabras) que dibuja WidgetLisa. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@android:id/background"
+    android:id="@+id/widget_raiz"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
     <ImageView
-        android:id="@+id/widget_fondo"
+        android:id="@+id/widget_imagen"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:importantForAccessibility="no"
+        android:contentDescription="@string/widget_esfera"
         android:scaleType="fitXY"
-        android:src="@drawable/widget_relleno" />
-
-    <ImageView
-        android:id="@+id/widget_borde"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:importantForAccessibility="no"
-        android:scaleType="fitXY"
-        android:src="@drawable/widget_borde_1" />
-
-    <LinearLayout
-        android:id="@+id/widget_raiz"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:gravity="center"
-        android:orientation="vertical"
-        android:padding="5dp">
-
-        <ImageView
-            android:id="@+id/widget_esfera"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:contentDescription="@string/widget_esfera"
-            android:scaleType="fitCenter"
-            android:src="@mipmap/ic_launcher" />
-
-        <TextView
-            android:id="@+id/widget_nombre"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:maxLines="1"
-            android:paddingHorizontal="8dp"
-            android:paddingVertical="1dp"
-            android:background="@drawable/widget_pastilla"
-            android:backgroundTint="#00000000"
-            android:text="@string/app_name"
-            android:textColor="#FFFFFF"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-    </LinearLayout>
+        android:src="@mipmap/ic_launcher" />
 </FrameLayout>
